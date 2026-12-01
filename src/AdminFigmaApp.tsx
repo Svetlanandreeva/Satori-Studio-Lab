@@ -5,7 +5,7 @@ import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
 import AdminSettings from "./AdminSettings";
 import {
-  ArrowLeft, ChevronDown, Copy, ExternalLink, Home, Inbox, LogOut, Menu,
+  ArrowLeft, BarChart3, ChevronDown, Copy, ExternalLink, Home, Inbox, LogOut, Menu,
   PackageSearch, Pencil, Plus, Save, Search, Tag, Trash2, Upload, X,
   ClipboardList, FolderOpen, LayoutDashboard, Settings, Image as ImageIcon, Film, Check,
 } from "lucide-react";
@@ -15,7 +15,9 @@ const CATEGORIES = ["Декор", "Лампы", "Украшения"];
 const FULFILLMENT_STATUSES = ["Новый", "В работе", "Собран", "Отправлен", "Выполнен", "Отменён"];
 const LEAD_STATUSES = ["Новая", "Связаться", "В работе", "Ожидаем ответ", "Завершена", "Отказ"] as const;
 
-type AdminTab = "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
+const ADVERTISING_URL = "https://satori-ads-control.lanaandreeva.chatgpt.site";
+
+type AdminTab = "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
 type HeroSlide = { type: "image" | "video"; url: string };
 type GalleryItem = { id: string; url: string };
 
@@ -180,7 +182,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   async function saveProduct(data:Partial<Product>, current:Product|"new"){const url=current==="new"?"/api/admin/products":`/api/admin/products/${current.id}`;const res=await fetch(url,{method:current==="new"?"POST":"PUT",headers:auth,body:JSON.stringify(data)});if(authFail(res))return;if(!res.ok)throw new Error("Не удалось сохранить товар");await reload();setEditing(null);}
   async function deleteProduct(p:Product){if(!confirm(`Удалить «${p.name}»?`))return;const res=await fetch(`/api/admin/products/${p.id}`,{method:"DELETE",headers:auth});if(authFail(res))return;await reload();setEditing(null);}
 
-  const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["orders","Заказы",ClipboardList],["projects","Проекты",FolderOpen],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
+  const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["orders","Заказы",ClipboardList],["projects","Проекты",FolderOpen],["advertising","Реклама",BarChart3],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
   const newOrders=orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length;
   const unread=leads.filter(l=>!l.read&&!l.isSpam).length;
   const countFor=(t:AdminTab)=>t==="orders"?orders.length:t==="leads"?unread:t==="products"?products.length:t==="promocodes"?promos.filter(p=>p.active).length:0;
@@ -192,6 +194,10 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     if (tab === "portfolio" && destination !== "portfolio" && portfolioDirty) {
       if (!window.confirm("В редакторе есть неопубликованные изменения. Перейти без сохранения?")) return;
       setPortfolioDirty(false);
+    }
+    if (destination === "advertising") {
+      window.location.assign(ADVERTISING_URL);
+      return;
     }
     if (tab !== "projects" && destination === "projects") setInitialProjectId(projectId);
     setTab(destination);
