@@ -13,7 +13,7 @@ import {
 
 const TOKEN_KEY = "satori_admin_token";
 const CATEGORIES = ["Декор", "Лампы", "Украшения"];
-const FULFILLMENT_STATUSES = ["Новый", "В работе", "Собран", "Отправлен", "Выполнен", "Отменён"];
+const FULFILLMENT_STATUSES = ["Новый", "В работе", "Собран", "Отправлен клиенту", "Выполнен", "Отменён"];
 const LEAD_STATUSES = ["Новая", "Связаться", "В работе", "Ожидаем ответ", "Завершена", "Отказ"] as const;
 
 type AdminTab = "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
@@ -28,7 +28,10 @@ type Product = {
   limitedEdition?: boolean; editionNumber?: number; editionTotal?: number;
 };
 
+const fulfillmentLabel = (status: string) => status === "Выполнен" ? "Закрыт (выполнен)" : status;
+
 type Order = {
+  adminComments?: { id: string; text: string; createdAt: string }[];
   id: string; createdAt: string; status: string; fulfillmentStatus?: string; trackingCode?: string;
   amount: number; subtotal?: number; discount?: number; promoCode?: string;
   items?: Array<{ name: string; qty: number; price?: number; img?: string }>;
@@ -256,10 +259,70 @@ function Shell({tab,nav,countFor,go,onLogout,mobileMenu,setMobileMenu,children}:
 function OrdersPage({orders,selectedId,setSelectedId,search,setSearch,token,onChanged}:{orders:Order[];selectedId:string;setSelectedId:(x:string)=>void;search:string;setSearch:(x:string)=>void;token:string;onChanged:()=>void}){
   const filtered=orders.filter(o=>`${o.id} ${o.customer?.name||""} ${o.customer?.phone||""}`.toLowerCase().includes(search.toLowerCase())); const selected=orders.find(o=>o.id===selectedId)||filtered[0];
   const paid=orders.filter(o=>o.status==="paid"); const revenue=paid.reduce((s,o)=>s+o.amount,0); const ship=orders.filter(o=>(o.fulfillmentStatus||"")==="Собран").length;
-  const [status,setStatus]=useState(selected?.fulfillmentStatus||"Новый");const [track,setTrack]=useState(selected?.trackingCode||"");
-  useEffect(()=>{setStatus(selected?.fulfillmentStatus||"Новый");setTrack(selected?.trackingCode||"")},[selected?.id]);
-  async function save(){if(!selected)return;await fetch(`/api/admin/orders/${selected.id}`,{method:"PATCH",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({fulfillmentStatus:status,trackingCode:track})});onChanged();}
-  return <><div className="fa-page-head"><div><h1>Заказы</h1><p>Оплата, комплектация и отправка заказов.</p></div></div><div className="fa-stats"><Stat label="НОВЫЕ" value={orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length} note="требуют внимания"/><Stat label="ОПЛАЧЕНО" value={paid.length} note="за всё время"/><Stat label="К ОТПРАВКЕ" value={ship} note="статус «Собран»"/><Stat label="ВЫРУЧКА" value={fmtMoney(revenue)} note="оплаченные заказы"/></div><div className="fa-toolbar"><label><Search size={15}/><input placeholder="Поиск по заказу или клиенту" value={search} onChange={e=>setSearch(e.target.value)}/></label></div><div className="fa-split"><section className="fa-card fa-table-card"><div className="fa-table-wrap"><table><thead><tr><th>ЗАКАЗ</th><th>КЛИЕНТ</th><th>ТОВАРЫ</th><th>СУММА</th><th>ОПЛАТА</th><th>ДОСТАВКА</th><th>ДАТА</th></tr></thead><tbody>{filtered.map(o=><tr key={o.id} className={selected?.id===o.id?"selected":""} onClick={()=>setSelectedId(o.id)}><td><b>#{o.id.slice(0,8)}</b></td><td>{o.customer?.name||"—"}</td><td>{o.items?.map(i=>`${i.name} ×${i.qty}`).join(", ")||"—"}</td><td><b>{fmtMoney(o.amount)}</b></td><td><Badge tone={o.status==="paid"?"green":o.status==="canceled"?"red":"neutral"}>{o.status==="paid"?"Оплачен":o.status==="canceled"?"Отменён":"Ожидает"}</Badge></td><td><Badge tone={(o.fulfillmentStatus||"Новый")==="Отправлен"?"green":(o.fulfillmentStatus||"")==="Собран"?"sand":"neutral"}>{o.fulfillmentStatus||"Новый"}</Badge></td><td>{fmtDate(o.createdAt)}</td></tr>)}</tbody></table></div></section>{selected&&<aside className="fa-card fa-detail"><div className="fa-detail-title"><h2>Заказ #{selected.id.slice(0,8)}</h2><Badge tone={selected.status==="paid"?"green":"neutral"}>{selected.status==="paid"?"Оплачен":"Ожидает"}</Badge></div><p>{fmtDate(selected.createdAt)}</p><hr/><div className="fa-section-label">КЛИЕНТ</div><h3>{selected.customer?.name||"—"}</h3><p>{[selected.customer?.phone,selected.customer?.contactMethod,selected.customer?.contactHandle].filter(Boolean).join(" · ")}</p><div className="fa-section-label">ДОСТАВКА</div><h3>{selected.customer?.delivery||"—"}</h3><p>{[selected.customer?.address,selected.customer?.apartment,selected.customer?.postalCode].filter(Boolean).join(", ")}</p><div className="fa-section-label">СОСТАВ ЗАКАЗА</div>{selected.items?.map((i,n)=><div className="fa-order-item" key={n}>{i.img&&<img src={i.img}/>}<div><b>{i.name}</b><span>{i.qty} × {fmtMoney(i.price||0)}</span></div><b>{fmtMoney((i.price||0)*i.qty)}</b></div>)}<label className="fa-field-label">СТАТУС ИСПОЛНЕНИЯ<select value={status} onChange={e=>setStatus(e.target.value)}>{FULFILLMENT_STATUSES.map(s=><option key={s}>{s}</option>)}</select></label><label className="fa-field-label">ТРЕК-НОМЕР<input value={track} onChange={e=>setTrack(e.target.value)} placeholder="Будет доступен после отправки"/></label><div className="fa-actions"><button className="fa-primary" onClick={save}>Сохранить изменения</button><button className="fa-outline-button" onClick={()=>navigator.clipboard?.writeText(`${selected.customer?.name||""} ${selected.customer?.phone||""}`)}><Copy size={13}/> Скопировать данные</button></div></aside>}</div></>;
+  const selectedStatus = selected?.fulfillmentStatus === "Отправлен" ? "Отправлен клиенту" : selected?.fulfillmentStatus || "Новый";
+  const [status, setStatus] = useState(selectedStatus);
+  const [track, setTrack] = useState(selected?.trackingCode || "");
+  const [comment, setComment] = useState("");
+  const [commentId, setCommentId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  useEffect(() => {
+    setStatus(selectedStatus);
+    setTrack(selected?.trackingCode || "");
+    setComment("");
+    setCommentId("");
+    setSaveError("");
+  }, [selected?.id, selectedStatus, selected?.trackingCode]);
+
+  async function save(nextStatus = status) {
+    if (!selected || saving) return;
+    const commentText = comment.trim();
+    const id = commentText ? commentId || crypto.randomUUID() : "";
+    if (id) setCommentId(id);
+    setSaving(true);
+    setSaveError("");
+    try {
+      const response = await fetch(`/api/admin/orders/${encodeURIComponent(selected.id)}`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fulfillmentStatus: nextStatus !== selectedStatus ? nextStatus : undefined,
+          trackingCode: track !== (selected.trackingCode || "") ? track : undefined,
+          adminComment: id ? { id, text: commentText } : undefined,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Не удалось сохранить заказ.");
+      if (id && !result.adminComments?.some((item: { id: string }) => item.id === id)) {
+        throw new Error("Сервер не сохранил комментарий. Попробуйте ещё раз.");
+      }
+      setComment("");
+      setCommentId("");
+      await onChanged();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Не удалось сохранить заказ.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <><div className="fa-page-head"><div><h1>Заказы</h1><p>Оплата, комплектация и отправка заказов.</p></div></div><div className="fa-stats"><Stat label="НОВЫЕ" value={orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length} note="требуют внимания"/><Stat label="ОПЛАЧЕНО" value={paid.length} note="за всё время"/><Stat label="К ОТПРАВКЕ" value={ship} note="статус «Собран»"/><Stat label="ВЫРУЧКА" value={fmtMoney(revenue)} note="оплаченные заказы"/></div><div className="fa-toolbar"><label><Search size={15}/><input placeholder="Поиск по заказу или клиенту" value={search} onChange={e=>setSearch(e.target.value)}/></label></div><div className="fa-split"><section className="fa-card fa-table-card"><div className="fa-table-wrap"><table><thead><tr><th>ЗАКАЗ</th><th>КЛИЕНТ</th><th>ТОВАРЫ</th><th>СУММА</th><th>ОПЛАТА</th><th>ДОСТАВКА</th><th>ДАТА</th></tr></thead><tbody>{filtered.map(o=><tr key={o.id} className={selected?.id===o.id?"selected":""} onClick={()=>{if(!saving)setSelectedId(o.id)}}><td><b>#{o.id.slice(0,8)}</b></td><td>{o.customer?.name||"—"}</td><td>{o.items?.map(i=>`${i.name} ×${i.qty}`).join(", ")||"—"}</td><td><b>{fmtMoney(o.amount)}</b></td><td><Badge tone={o.status==="paid"?"green":o.status==="canceled"?"red":"neutral"}>{o.status==="paid"?"Оплачен":o.status==="canceled"?"Отменён":"Ожидает"}</Badge></td><td><Badge tone={(o.fulfillmentStatus||"Новый")==="Отправлен"?"green":(o.fulfillmentStatus||"")==="Собран"?"sand":"neutral"}>{fulfillmentLabel(o.fulfillmentStatus||"Новый")}</Badge></td><td>{fmtDate(o.createdAt)}</td></tr>)}</tbody></table></div></section>{selected&&<aside className="fa-card fa-detail"><div className="fa-detail-title"><h2>Заказ #{selected.id.slice(0,8)}</h2><Badge tone={selected.status==="paid"?"green":"neutral"}>{selected.status==="paid"?"Оплачен":"Ожидает"}</Badge></div><p>{fmtDate(selected.createdAt)}</p><hr/><div className="fa-section-label">КЛИЕНТ</div><h3>{selected.customer?.name||"—"}</h3><p>{[selected.customer?.phone,selected.customer?.contactMethod,selected.customer?.contactHandle].filter(Boolean).join(" · ")}</p><div className="fa-section-label">ДОСТАВКА</div><h3>{selected.customer?.delivery||"—"}</h3><p>{[selected.customer?.address,selected.customer?.apartment,selected.customer?.postalCode].filter(Boolean).join(", ")}</p><div className="fa-section-label">СОСТАВ ЗАКАЗА</div>{selected.items?.map((i,n)=><div className="fa-order-item" key={n}>{i.img&&<img src={i.img}/>}<div><b>{i.name}</b><span>{i.qty} × {fmtMoney(i.price||0)}</span></div><b>{fmtMoney((i.price||0)*i.qty)}</b></div>)}<label className="fa-field-label">СТАТУС ИСПОЛНЕНИЯ<select value={status} onChange={e=>setStatus(e.target.value)}>{FULFILLMENT_STATUSES.map(s=><option key={s} value={s}>{fulfillmentLabel(s)}</option>)}</select></label><label className="fa-field-label">ТРЕК-НОМЕР<input value={track} onChange={e=>setTrack(e.target.value)} placeholder="Будет доступен после отправки"/></label><div className="fa-section-label">ВНУТРЕННИЕ КОММЕНТАРИИ</div>
+  {selected.adminComments?.length ? <ul aria-label="История комментариев" style={{ listStyle: "none", padding: 0 }}>
+    {selected.adminComments.map(item => <li key={item.id} style={{ marginBottom: 10 }}>
+      <small>{fmtDate(item.createdAt)}</small>
+      <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: "4px 0" }}>{item.text}</p>
+    </li>)}
+  </ul> : <p>Комментариев пока нет.</p>}
+  <label className="fa-field-label">Новый комментарий
+    <textarea rows={3} maxLength={2000} value={comment} disabled={saving} onChange={event => {
+      setComment(event.target.value);
+      setCommentId("");
+    }} placeholder="Например, заказ передан клиенту" />
+  </label>
+  {saveError && <p className="fa-error" role="alert">{saveError}</p>}
+  <div className="fa-actions">
+    <button className="fa-primary" disabled={saving} onClick={() => void save()}>{saving ? "Сохраняем…" : "Сохранить изменения"}</button>
+    {selectedStatus !== "Выполнен" && selectedStatus !== "Отменён" && <button className="fa-outline-button" type="button" disabled={saving} onClick={() => void save("Выполнен")}>Закрыть заказ</button>}<button className="fa-outline-button" onClick={()=>navigator.clipboard?.writeText(`${selected.customer?.name||""} ${selected.customer?.phone||""}`)}><Copy size={13}/> Скопировать данные</button></div></aside>}</div></>;
 }
 
 function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChanged,onUpdated,onDeleted}:{

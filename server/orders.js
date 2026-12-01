@@ -63,10 +63,11 @@ async function enrichOrders(orders) {
 async function syncOrderToCrmV2(order) {
   if (order.projectId || order.source === "crm" || order.source === "project") return;
   try {
+    const { adminComments, ...crmOrder } = order;
     const response = await fetch(`${CRM_V2_INTERNAL_URL}/api/integrations/store-orders`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(order),
+      body: JSON.stringify(crmOrder),
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) {
@@ -271,7 +272,7 @@ export async function createOrder(order) {
   });
 }
 
-export async function updateOrder(id, patch) {
+export async function updateOrder(id, patch, adminComment) {
   return withWriteLock(async () => {
     const orders = await readOrders();
     const idx = orders.findIndex((o) => o.id === id);
@@ -280,8 +281,20 @@ export async function updateOrder(id, patch) {
     const previousFulfillment = normalizeFulfillmentStatus(orders[idx].fulfillmentStatus);
     const verifiedPayment = await verifyPaidTransition(orders[idx], patch);
     const normalizedPatch = { ...patch };
+    if (adminComment) {
+      const comments = Array.isArray(orders[idx].adminComments) ? orders[idx].adminComments : [];
+      if (comments.some(comment => comment.id === adminComment.id)) return orders[idx];
+      normalizedPatch.adminComments = [...comments, {
+        id: adminComment.id,
+        text: adminComment.text.trim(),
+        createdAt: new Date().toISOString(),
+      }];
+    }
     if (normalizedPatch.fulfillmentStatus !== undefined) {
       normalizedPatch.fulfillmentStatus = normalizeFulfillmentStatus(normalizedPatch.fulfillmentStatus);
+      if (orders[idx].source === "project" || orders[idx].source === "crm") {
+        normalizedPatch.adminClosed = normalizedPatch.fulfillmentStatus === "Выполнен";
+      }
     }
     if (normalizedPatch.status === "paid" && orders[idx].status !== "paid" && !normalizedPatch.paidAt) {
       normalizedPatch.paidAt =
@@ -310,7 +323,7 @@ export async function updateOrder(id, patch) {
     await saveOrders(orders);
 
     const shouldSync = orders[idx].status === "paid" || orders[idx].status === "canceled" || normalizedPatch.fulfillmentStatus !== undefined;
-    if (shouldSync) void syncOrderToCrmV2(orders[idx]);
+    if (shouldSync && Object.keys(patch).length) void syncOrderToCrmV2(orders[idx]);
     return orders[idx];
   });
 }
@@ -348,7 +361,7 @@ export async function syncProjectOrder(project, options = {}) {
         contactHandle: project.contacts?.map((entry) => [entry.name, entry.details].filter(Boolean).join(" · ")).join("; ") || "" };
       const stages = { "in-progress": "В работе", done: "Выполнен", canceled: "Отменён", planned: "Новый" };
       const remoteStages = { "В производстве": "В работе", "Готово": "Собран", "Доставка": "Отправлен клиенту", "Завершено": "Выполнен", "Отказ": "Отменён" };
-      item.fulfillmentStatus = remoteStages[remote?.stageName] || (project.shipmentDate && !["done", "canceled"].includes(project.status)
+      if (!item.adminClosed) item.fulfillmentStatus = remoteStages[remote?.stageName] || (project.shipmentDate && !["done", "canceled"].includes(project.status)
         ? "Отправлен клиенту" : stages[project.status] || item.fulfillmentStatus);
       item.trackingCode = project.waybill || "";
     }

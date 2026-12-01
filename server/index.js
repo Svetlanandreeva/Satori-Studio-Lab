@@ -565,18 +565,23 @@ app.get("/api/admin/orders", requireAdmin, async (req, res) => {
 
 app.patch("/api/admin/orders/:id", requireAdmin, async (req, res) => {
   try {
-    const { fulfillmentStatus, trackingCode } = req.body;
+    const { fulfillmentStatus, trackingCode, adminComment } = req.body ?? {};
+    if (adminComment !== undefined && (
+      typeof adminComment?.id !== "string" || !/^[a-f0-9-]{36}$/i.test(adminComment.id)
+      || typeof adminComment.text !== "string" || !adminComment.text.trim()
+      || adminComment.text.trim().length > 2000
+    )) return res.status(400).json({ error: "Комментарий должен содержать от 1 до 2000 символов." });
     const patch = {};
     if (fulfillmentStatus !== undefined) patch.fulfillmentStatus = fulfillmentStatus;
     if (trackingCode !== undefined) patch.trackingCode = trackingCode;
-    const order = await updateOrder(req.params.id, patch);
+    const order = await updateOrder(req.params.id, patch, adminComment);
     if (!order) return res.status(404).json({ error: "Заказ не найден" });
     res.json(order);
 
     if (fulfillmentStatus && order.customer?.contactMethod === "ВКонтакте" && order.customer?.contactHandle) {
       const code = order.id.slice(0, 8);
       let message = `Заказ Satori №${code}: статус изменён на «${fulfillmentStatus}».`;
-      if (fulfillmentStatus === "Отправлен" && order.trackingCode) {
+      if (["Отправлен", "Отправлен клиенту"].includes(fulfillmentStatus) && order.trackingCode) {
         message += ` Трек-номер отправления: ${order.trackingCode}.`;
       }
       sendVkMessage(order.customer.contactHandle, message).catch((err) => {
