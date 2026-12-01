@@ -13,7 +13,6 @@ export const PRIMARY_NAV: NavItem[] = [
   { href: "/deals", label: "Сделки", icon: Handshake, hint: "Список заказов" },
   { href: "/production", label: "Производство", icon: Factory, hint: "Сроки и дедлайны" },
   { href: "/contacts", label: "Клиенты", icon: Users, hint: "База клиентов" },
-  { href: "https://satori-ads-control.lanaandreeva.chatgpt.site", label: "Реклама", icon: BarChart3, hint: "Кабинет Директа и Метрики" },
   { href: "/tasks", label: "Задачи", icon: CalendarClock, hint: "Сегодня и просроченные" },
 ];
 
