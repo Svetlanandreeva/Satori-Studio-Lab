@@ -1,0 +1,132 @@
+import express from "express";
+import { ImapFlow } from "imapflow";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { requireAdmin } from "./auth.js";
+import { createLead, listLeads } from "./leads.js";
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function readInbox(credentials) {
+  const client = new ImapFlow({
+    host: "imap.yandex.ru",
+    port: 993,
+    secure: true,
+    auth: { user: credentials.email, pass: credentials.password },
+    logger: false,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 12000,
+  });
+  const timer = setTimeout(() => client.close(), 20000);
+  try {
+    await client.connect();
+    const lock = await client.getMailboxLock("INBOX", { readOnly: true });
+    try {
+      const { exists, uidValidity } = client.mailbox;
+      if (!exists) return [];
+      const messages = [];
+      const range = `${Math.max(1, exists - 29)}:${exists}`;
+      for await (const { uid, envelope } of client.fetch(range, { uid: true, envelope: true })) {
+        const sender = envelope?.from?.[0];
+        if (!emailPattern.test(sender?.address || "")) continue;
+        messages.push({
+          id: createHash("sha256").update(`${credentials.email}:${uidValidity}:${uid}`).digest("hex"),
+          email: sender.address,
+          name: (sender.name || "").slice(0, 200),
+          subject: (envelope.subject || "Без темы").slice(0, 500),
+          date: envelope.date?.toISOString() ?? null,
+        });
+      }
+      return messages.reverse();
+    } finally {
+      lock.release();
+    }
+  } finally {
+    clearTimeout(timer);
+    client.close();
+  }
+}
+
+export function createAdminMailRouter(dataDir, statuses) {
+  const router = express.Router();
+  const configPath = path.join(dataDir, "yandex-mail.json");
+  router.use(requireAdmin, (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+
+  async function config() {
+    try { return JSON.parse(await readFile(configPath, "utf8")); }
+    catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    }
+  }
+
+  router.get("/", async (_req, res) => {
+    try {
+      const credentials = await config();
+      if (!credentials) return res.json({ connected: false, messages: [] });
+      const messages = await readInbox(credentials);
+      const leads = await listLeads();
+      const saved = new Map(leads.filter(lead => lead.mailId).map(lead => [lead.mailId, { id: lead.id, status: lead.status }]));
+      return res.json({ connected: true, email: credentials.email, messages: messages.map(message => ({
+        ...message, lead: saved.get(message.id),
+      })) });
+    } catch (error) {
+      return res.status(502).json({ error: error.authenticationFailed
+        ? "Яндекс отклонил вход. Проверьте адрес ящика, пароль приложения и доступ по IMAP."
+        : "Яндекс Почта не ответила. Попробуйте обновить входящие." });
+    }
+  });
+
+  router.put("/connection", async (req, res) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password.trim() : "";
+    if (!emailPattern.test(email) || email.length > 254 || !password || password.length > 256) {
+      return res.status(400).json({ error: "Укажите адрес ящика и пароль приложения Яндекса." });
+    }
+    const credentials = { email, password };
+    try {
+      await readInbox(credentials);
+    } catch (error) {
+      return res.status(502).json({ error: error.authenticationFailed
+        ? "Яндекс отклонил вход. Проверьте пароль приложения и разрешение IMAP."
+        : "Не удалось подключиться к Яндекс Почте. Проверьте, включён ли IMAP." });
+    }
+    const temporary = `${configPath}.${randomUUID()}.tmp`;
+    try {
+      await mkdir(dataDir, { recursive: true });
+      await writeFile(temporary, JSON.stringify(credentials), { mode: 0o600, flag: "wx" });
+      await rename(temporary, configPath);
+      return res.sendStatus(204);
+    } catch {
+      return res.status(500).json({ error: "Не удалось сохранить подключение." });
+    } finally {
+      await rm(temporary, { force: true }).catch(() => {});
+    }
+  });
+
+  router.post("/lead", async (req, res) => {
+    const { mailId, status } = req.body ?? {};
+    const field = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
+    const email = field(req.body?.email, 254);
+    if (typeof mailId !== "string" || !/^[a-f0-9]{64}$/.test(mailId) || !statuses.has(status) || !emailPattern.test(email)) {
+      return res.status(400).json({ error: "Проверьте письмо, адрес отправителя и статус." });
+    }
+    try {
+      const lead = await createLead({
+        type: "email", mailId, email,
+        name: field(req.body.name, 200) || email,
+        idea: field(req.body.subject, 500),
+      }, { initialStatus: status, mailId });
+      return res.json(lead);
+    } catch {
+      return res.status(500).json({ error: "Не удалось сохранить заявку." });
+    }
+  });
+
+  return router;
+}

@@ -73,11 +73,15 @@ export async function listLeads() {
   return enrichLeads(await readLeads());
 }
 
-export async function createLead(data) {
+export async function createLead(data, { initialStatus = "Новая", mailId } = {}) {
   return withWriteLock(async () => {
     const leads = await readLeads();
+    if (mailId) {
+      const existing = leads.find(lead => lead.mailId === mailId);
+      if (existing) return existing;
+    }
     const id = randomUUID();
-    const lead = { ...data, id, crmNumber: crmNumber(id), createdAt: new Date().toISOString(), read: false, status: "Новая", isSpam: false };
+    const lead = { ...data, id, crmNumber: crmNumber(id), createdAt: new Date().toISOString(), read: initialStatus !== "Новая", status: initialStatus, isSpam: false };
     leads.push(lead);
     await writeFile(LEADS_FILE, JSON.stringify(leads, null, 2), "utf-8");
     return lead;

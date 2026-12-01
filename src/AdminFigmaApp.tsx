@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import PortfolioAdminPage from "./PortfolioAdminPage";
 import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
+import AdminMailInbox from "./AdminMailInbox";
 import AdminAdvertisingCabinet from "./AdminAdvertisingCabinet";
 import AdminSettings from "./AdminSettings";
 import {
@@ -39,7 +40,7 @@ type Order = {
 };
 
 type Lead = {
-  id: string; type: "custom" | "business"; createdAt: string; read?: boolean;
+  id: string; type: "custom" | "business" | "email"; createdAt: string; read?: boolean;
   name?: string; company?: string; phone?: string; email?: string; contact?: string;
   budget?: string; idea?: string; inquiryType?: string; volume?: string; comment?: string;
   referenceName?: string; referenceDataUrl?: string;
@@ -331,6 +332,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
 }){
   type LeadFilter = "active" | "unread" | "custom" | "business" | "spam";
   const [filter,setFilter]=useState<LeadFilter>("active");
+  const [showMail,setShowMail]=useState(false);
   const [busyId,setBusyId]=useState("");
   const [actionError,setActionError]=useState("");
   const activeLeads=leads.filter(lead=>!lead.isSpam);
@@ -401,8 +403,18 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
   return <>
     <div className="fa-page-head">
       <div><h1>Заявки</h1><p>Быстрая обработка обращений. Статусы сохраняются, спам убирается из входящих одним нажатием.</p></div>
-      <button className="fa-outline-button" onClick={()=>void readAll()} disabled={Boolean(busyId)}>Прочитать все</button>
+      <div className="fa-actions">
+        <button className="fa-outline-button" type="button" aria-expanded={showMail} onClick={()=>setShowMail(value=>!value)}>Почта</button>
+        <button className="fa-outline-button" onClick={()=>void readAll()} disabled={Boolean(busyId)}>Прочитать все</button>
+      </div>
     </div>
+    {showMail && <AdminMailInbox token={token} statuses={LEAD_STATUSES} onOpenLead={id=>{
+      setFilter("active");
+      setSearch("");
+      setSelectedId(id);
+      setShowMail(false);
+      onChanged();
+    }} />}
     <div className="fa-stats">
       <Stat label="НОВЫЕ" value={unread.length} note="непрочитанных"/>
       <Stat label="АКТИВНЫЕ" value={activeLeads.filter(lead=>!["Завершена","Отказ"].includes(lead.status||"Новая")).length} note="без спама"/>
@@ -426,7 +438,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
             <button type="button" className="fa-lead-open" onClick={()=>setSelectedId(lead.id)} aria-label={`Открыть заявку ${lead.company||lead.name||""}`}>
               <i></i>
               <span className="fa-lead-summary"><b>{lead.type==="business"?lead.company||lead.name:lead.name}</b>
-                <small>{lead.type==="business"?"Бизнесу":"На заказ"} · {fmtDate(lead.createdAt)}</small>
+                <small>{lead.type==="email"?"Почта":lead.type==="business"?"Бизнесу":"На заказ"} · {fmtDate(lead.createdAt)}</small>
                 <span>{lead.type==="business"?(lead.comment||lead.inquiryType):(lead.idea||"")}</span>
               </span>
             </button>
@@ -442,7 +454,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
           </div>)}
       </section>
       {selected&&<aside className="fa-card fa-detail fa-lead-detail">
-        <div className="fa-section-label">ЗАЯВКА / {selected.type==="business"?"БИЗНЕСУ":"НА ЗАКАЗ"}</div>
+        <div className="fa-section-label">ЗАЯВКА / {selected.type==="email"?"ПОЧТА":selected.type==="business"?"БИЗНЕСУ":"НА ЗАКАЗ"}</div>
         <h2>{selected.type==="business"?selected.company||selected.name:selected.name}</h2>
         <p>{fmtDate(selected.createdAt)}{selected.crmNumber?` · ${selected.crmNumber}`:""}</p>
         <hr/>
