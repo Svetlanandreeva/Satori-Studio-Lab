@@ -4,6 +4,7 @@ import PortfolioAdminPage from "./PortfolioAdminPage";
 import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
 import AdminAdvertisingCabinet from "./AdminAdvertisingCabinet";
+import AdminAdvertising from "./AdminAdvertising";
 import AdminSettings from "./AdminSettings";
 import {
   ArrowLeft, BarChart3, ChevronDown, Copy, ExternalLink, Home, Inbox, LogOut, Menu,
@@ -206,7 +207,10 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   return <div className="admin-figma"><Shell tab={tab} nav={nav} countFor={countFor} go={go} onLogout={onLogout} mobileMenu={mobileMenu} setMobileMenu={setMobileMenu}>
     {loading?<div className="fa-loading">Загрузка…</div>:<>{error&&<div className="fa-error">{error}</div>}
       {tab==="orders"&&<OrdersPage orders={orders} selectedId={selectedOrder} setSelectedId={setSelectedOrder} search={orderSearch} setSearch={setOrderSearch} token={token} onChanged={reload}/>} 
-      {tab==="advertising"&&<AdminAdvertisingCabinet/>}
+      {tab==="advertising"&&<div style={{ display: "grid", gap: 20 }}>
+        <AdminAdvertising token={token} openSettings={()=>go("settings")}/>
+        <AdminAdvertisingCabinet/>
+      </div>}
       {tab==="settings"&&<AdminSettings token={token}/>}
       {tab==="overview"&&<AdminOverview token={token} unread={unread} newOrders={newOrders} go={go} openProject={(id)=>go("projects",id)} openSettings={()=>go("settings")}/>}
       {tab==="projects"&&<AdminProjectsPage token={token} leads={leads} orders={orders} onOrderChanged={()=>void refreshProjectOrders()} initialProjectId={initialProjectId} onDirtyChange={setProjectsDirty}/>}
