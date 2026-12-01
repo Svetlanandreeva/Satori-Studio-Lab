@@ -40,6 +40,7 @@ type Order = {
 };
 
 type Lead = {
+  adminComments?: { id: string; text: string; createdAt: string }[];
   id: string; type: "custom" | "business" | "email"; createdAt: string; read?: boolean;
   name?: string; company?: string; phone?: string; email?: string; contact?: string;
   budget?: string; idea?: string; inquiryType?: string; volume?: string; comment?: string;
@@ -326,12 +327,69 @@ function OrdersPage({orders,selectedId,setSelectedId,search,setSearch,token,onCh
     {selectedStatus !== "Выполнен" && selectedStatus !== "Отменён" && <button className="fa-outline-button" type="button" disabled={saving} onClick={() => void save("Выполнен")}>Закрыть заказ</button>}<button className="fa-outline-button" onClick={()=>navigator.clipboard?.writeText(`${selected.customer?.name||""} ${selected.customer?.phone||""}`)}><Copy size={13}/> Скопировать данные</button></div></aside>}</div></>;
 }
 
+function LeadComments({ lead, token, onSaved }: {
+  lead: Lead;
+  token: string;
+  onSaved: (comments: NonNullable<Lead["adminComments"]>) => void;
+}) {
+  const [value, setValue] = useState("");
+  const [commentId, setCommentId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!value.trim() || saving) return;
+    const id = commentId || crypto.randomUUID();
+    setCommentId(id);
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/leads/${encodeURIComponent(lead.id)}/comments`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id, text: value.trim() }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(result?.adminComments)) {
+        throw new Error(result?.error || "Не удалось сохранить комментарий.");
+      }
+      onSaved(result.adminComments);
+      setValue("");
+      setCommentId("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось сохранить комментарий.");
+    } finally { setSaving(false); }
+  }
+  return <section className="fa-lead-comments" aria-label="Внутренние комментарии">
+    <h3>Внутренние комментарии</h3>
+    {lead.adminComments?.length ? <ul>
+      {lead.adminComments.map(comment => <li key={comment.id}>
+        <small>{fmtDate(comment.createdAt)}</small>
+        <p>{comment.text}</p>
+      </li>)}
+    </ul> : <p>Комментариев пока нет.</p>}
+    <form onSubmit={submit}>
+      <label className="fa-field-label">Новый комментарий
+        <textarea rows={3} maxLength={2000} value={value} disabled={saving} onChange={event=>{
+          setValue(event.target.value);
+          setCommentId("");
+        }} />
+      </label>
+      {error && <p className="fa-error" role="alert">{error}</p>}
+      <button className="fa-outline-button" type="submit" disabled={saving || !value.trim()}>
+        {saving ? "Сохраняем…" : "Добавить комментарий"}
+      </button>
+    </form>
+  </section>;
+}
+
 function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChanged,onUpdated,onDeleted}:{
   leads:Lead[];selectedId:string;setSelectedId:(x:string)=>void;search:string;setSearch:(x:string)=>void;
-  token:string;onChanged:()=>void;onUpdated:(lead:Lead)=>void;onDeleted:(id:string)=>void;
+  token:string;onChanged:()=>void;onUpdated:(lead:Partial<Lead> & Pick<Lead,"id">)=>void;onDeleted:(id:string)=>void;
 }){
   type LeadFilter = "active" | "unread" | "custom" | "business" | "spam";
   const [filter,setFilter]=useState<LeadFilter>("active");
+  const [statusFilter,setStatusFilter]=useState("");
   const [showMail,setShowMail]=useState(false);
   const [busyId,setBusyId]=useState("");
   const [actionError,setActionError]=useState("");
@@ -346,6 +404,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
       if(filter==="unread"&&lead.read)return false;
       if((filter==="custom"||filter==="business")&&lead.type!==filter)return false;
     }
+    if(statusFilter&&(lead.status||"Новая")!==statusFilter)return false;
     return !normalizedQuery || `${lead.name||""} ${lead.company||""} ${lead.phone||""} ${lead.email||""} ${lead.contact||""} ${lead.idea||""} ${lead.comment||""} ${lead.crmNumber||""}`.toLowerCase().includes(normalizedQuery);
   });
   const selected=list.find(lead=>lead.id===selectedId)||list[0]||null;
@@ -361,7 +420,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
       });
       const result=await res.json().catch(()=>({}));
       if(!res.ok)throw new Error(result.error||(res.status===404?"Нужна публикация серверного обновления":"Не удалось обновить заявку"));
-      onUpdated({...lead,...result});
+      onUpdated({id:lead.id,status:result.status,isSpam:result.isSpam,read:result.read});
     }catch(err){setActionError(err instanceof Error?err.message:"Ошибка сохранения");}
     finally{setBusyId("");}
   }
@@ -410,6 +469,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
     </div>
     {showMail && <AdminMailInbox token={token} statuses={LEAD_STATUSES} onOpenLead={id=>{
       setFilter("active");
+      setStatusFilter("");
       setSearch("");
       setSelectedId(id);
       setShowMail(false);
@@ -423,6 +483,12 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
     </div>
     <div className="fa-toolbar">
       <label><Search size={15}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Имя, контакт или номер"/></label>
+      <label className="fa-field-label">Статус
+        <select value={statusFilter} onChange={event=>{setStatusFilter(event.target.value);setSelectedId("");}}>
+          <option value="">Все статусы</option>
+          {LEAD_STATUSES.map(value=><option key={value}>{value}</option>)}
+        </select>
+      </label>
       <div className="fa-chips fa-lead-filters">
         {([["active","Все"],["unread","Новые"],["custom","На заказ"],["business","Бизнесу"],["spam",`Спам (${spamLeads.length})`]] as [LeadFilter,string][]).map(([id,label])=>
           <button key={id} className={filter===id?"active":""} onClick={()=>{setFilter(id);setSelectedId("");}}>{label}</button>)}
@@ -468,6 +534,8 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
           {statusSelect(selected,"Изменить статус выбранной заявки")}
         </label>}
         {selected.crmStatus&&<p className="fa-lead-crm-stage">Этап в CRM: {selected.crmStatus}</p>}
+        <LeadComments key={selected.id} lead={selected} token={token}
+          onSaved={adminComments=>onUpdated({id:selected.id,adminComments})}/>
         <div className="fa-actions">
           <button className="fa-primary" onClick={()=>navigator.clipboard?.writeText([selected.phone,selected.email,selected.contact].filter(Boolean).join(" "))}><Copy size={13}/> Скопировать контакт</button>
           <button className="fa-outline-button" disabled={Boolean(busyId)}

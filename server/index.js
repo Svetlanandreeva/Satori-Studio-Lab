@@ -249,6 +249,7 @@ app.post("/api/yookassa/webhook", async (req, res) => {
 app.post("/api/leads", async (req, res) => {
   try {
     const { type, ...fields } = req.body;
+    delete fields.adminComments;
     if (type !== "custom" && type !== "business") {
       return res.status(400).json({ error: "Некорректный тип заявки" });
     }
@@ -318,6 +319,21 @@ app.patch("/api/admin/leads/:id", requireAdmin, async (req, res) => {
   } catch (error) {
     console.error("Admin lead status update failed:", error);
     res.status(500).json({ error: "Не удалось обновить заявку" });
+  }
+});
+
+app.post("/api/admin/leads/:id/comments", requireAdmin, async (req, res) => {
+  const { id, text } = req.body ?? {};
+  const comment = typeof text === "string" ? text.trim() : "";
+  if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id) || !comment || comment.length > 2000) {
+    return res.status(400).json({ error: "Комментарий должен содержать от 1 до 2000 символов." });
+  }
+  try {
+    const lead = await updateLead(req.params.id, {}, { id, text: comment });
+    if (!lead) return res.status(404).json({ error: "Заявка не найдена." });
+    return res.json({ adminComments: lead.adminComments });
+  } catch {
+    return res.status(500).json({ error: "Не удалось сохранить комментарий." });
   }
 });
 

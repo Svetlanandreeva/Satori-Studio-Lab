@@ -88,11 +88,20 @@ export async function createLead(data, { initialStatus = "Новая", mailId } 
   });
 }
 
-export async function updateLead(id, patch) {
+export async function updateLead(id, patch, adminComment) {
   return withWriteLock(async () => {
     const leads = await readLeads();
     const idx = leads.findIndex((lead) => lead.id === id);
     if (idx === -1) return null;
+    if (adminComment) {
+      const comments = Array.isArray(leads[idx].adminComments) ? leads[idx].adminComments : [];
+      if (comments.some(comment => comment.id === adminComment.id)) return leads[idx];
+      patch = { ...patch, adminComments: [...comments, {
+        id: adminComment.id,
+        text: adminComment.text,
+        createdAt: new Date().toISOString(),
+      }] };
+    }
     leads[idx] = { ...leads[idx], ...patch, crmNumber: leads[idx].crmNumber || crmNumber(id) };
     await writeFile(LEADS_FILE, JSON.stringify(leads, null, 2), "utf-8");
     return leads[idx];

@@ -145,3 +145,9 @@
   .admin-figma select.fa-lead-status { font-size: 10px; }
   .admin-figma .fa-lead-spam-btn, .admin-figma .fa-lead-delete-btn { font-size: 10px; }
 }
+
+.admin-figma .fa-lead-comments { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.admin-figma .fa-lead-comments ul { list-style: none; padding: 0; display: grid; gap: 8px; }
+.admin-figma .fa-lead-comments li { border-radius: 12px; padding: 8px 12px; background: var(--paper2); }
+.admin-figma .fa-lead-comments small { color: var(--muted); }
+.admin-figma .fa-lead-comments li p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
