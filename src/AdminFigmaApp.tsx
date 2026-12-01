@@ -248,7 +248,7 @@ function Shell({tab,nav,countFor,go,onLogout,mobileMenu,setMobileMenu,children}:
         <b>SATORI LAB / ADMIN</b><i>S</i>
       </header>
       <main>{children}</main>
-      <nav className="fa-bottom-nav" aria-label="Быстрый доступ">{nav.slice(0, 4).map(([id, label, Icon]) =>
+      <nav className="fa-bottom-nav" aria-label="Быстрый доступ" style={{ gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>{nav.slice(0, 5).map(([id, label, Icon]) =>
         <button type="button" key={id} className={tab === id ? "active" : ""} aria-current={tab === id || undefined} onClick={() => go(id)}>
           <Icon size={19} /><span>{label}</span>
         </button>
