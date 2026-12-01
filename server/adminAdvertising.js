@@ -87,9 +87,18 @@ async function directImpressions(token, from, to) {
       signal: AbortSignal.timeout(8000),
       redirect: "error",
     });
-    if (response.status === 201 || response.status === 202) return { status: "pending" };
-    if (response.status === 401 || response.status === 403) return { status: "access" };
-    if (!response.ok) return { status: "unavailable" };
+    if (response.status === 201 || response.status === 202) {
+      const retrySeconds = Number(response.headers.get("retryIn")) || 10;
+      return { status: "pending", retrySeconds: Math.max(2, retrySeconds) };
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      const code = Number(payload?.error?.error_code) || null;
+      const status = code === 58 ? "approval"
+        : [53, 54, 3000, 3001, 513].includes(code) || [401, 403].includes(response.status) ? "access"
+        : "unavailable";
+      return { status, code };
+    }
     const [header, ...lines] = (await response.text()).trim().split(/\r?\n/);
     if (header !== "Date\tImpressions\tClicks") return { status: "unavailable" };
     const daily = [];
@@ -213,14 +222,14 @@ export function createAdminAdvertisingRouter(dataDir) {
           token ? report(token, start, { date2: end, metrics: "ym:s:pageviews,ym:s:visits" }) : { status: "setup" },
           token ? directReport(token, start, end) : { status: "setup" },
           custom ? readToken(directTokenFile, process.env.YANDEX_DIRECT_BALANCE_TOKEN)
-            .then((directToken) => directImpressions(directToken, start, end)) : null,
+            .then((directToken) => directImpressions(directToken || token, start, end)) : null,
         ]).then(([traffic, ads, directStats]) => {
           const views = metric(traffic, 0);
           const siteVisits = metric(traffic, 1);
           const clicks = metric(ads, 0);
           const spend = metric(ads, 1, false);
           if ([views, clicks, spend, directStats].some((item) => item?.status === "unavailable" || item?.status === "pending")) {
-            if (cache.get(cacheKey) === entry) entry.expiresAt = Date.now() + 10_000;
+            if (cache.get(cacheKey) === entry) entry.expiresAt = Date.now() + (directStats?.retrySeconds ?? 10) * 1000;
           }
           return { views, siteVisits, clicks, spend, directStats };
         });
@@ -278,7 +287,9 @@ export function createAdminAdvertisingRouter(dataDir) {
     const token = tokenFrom(req);
     if (!token) return res.status(400).json({ error: "Проверьте OAuth-токен Яндекс Директа." });
     const balance = await directBalance(token);
-    if (balance.status !== "ok") {
+    const reportDay = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const stats = balance.status === "ok" ? null : await directImpressions(token, reportDay, reportDay);
+    if (balance.status !== "ok" && stats?.status !== "ok" && stats?.status !== "pending") {
       const messages = {
         approval: "Яндекс ещё не одобрил доступ приложения к API Директа.",
         access: "Проверьте право direct:api и доступ к рекламному аккаунту.",

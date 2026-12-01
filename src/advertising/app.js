@@ -55,12 +55,14 @@ function yandexGet(path,signal){
   return response.json();
  });
 }
-function refreshYandex(){
+let yandexRetryTimer;
+function refreshYandex(retries=0){
  if(!crmToken||page!==0)return;
  const [previousStart,previousEnd]=range();
  const selected=start+":"+end;
  if(request?.selected===selected)return;
  request?.controller.abort();
+ clearTimeout(yandexRetryTimer);
  const controller=new AbortController();
  request={selected,controller};
  yandexPeriods=null;
@@ -71,6 +73,15 @@ function refreshYandex(){
   yandexPeriods=results.map(result=>result.status==="fulfilled"?result.value:null);
   yandexState=yandexPeriods[0]?"ready":"error";
   if(page===0)render();
+  const pending=yandexPeriods.filter(result=>result?.directStats?.status==="pending");
+  if(pending.length&&retries<4){
+   const seconds=Math.max(...pending.map(result=>result.directStats.retrySeconds||10));
+   yandexRetryTimer=setTimeout(()=>{
+    if(controller.signal.aborted||page!==0)return;
+    request=null;
+    refreshYandex(retries+1);
+   },seconds*1000+1000);
+  }
  });
 }
 const liveValue=metric=>metric?.status==="ok"&&Number.isFinite(metric.value)?metric.value:null;
@@ -118,15 +129,16 @@ function yandexStatus(m,p){
   (previous==null?"":'<small>Было '+fmt(previous,unit)+'</small>')+'</div>';
  const impressionsMessage={
   setup:"Для показов нужен доступ к отчётам API Директа. Подключение находится в настройках Satori Admin.",
-  access:"У подключения Директа нет доступа к отчёту по показам.",
-  pending:"Директ готовит отчёт по показам. Обновите данные чуть позже.",
+  access:"Для показов подключите в настройках Satori Admin токен рекламного аккаунта с правом direct:api.",
+  approval:"Яндекс ещё не одобрил доступ приложения к API Директа.",
+  pending:"Директ готовит отчёт по показам. Кабинет проверяет его готовность.",
   unavailable:"Отчёт по показам временно недоступен.",
  }[report?.directStats?.status];
  const balance=yandexBalance?.status==="ok"&&Number.isFinite(yandexBalance.value)?yandexBalance.value:null;
  return '<section class="panel"><h2>Яндекс Директ и Метрика</h2><p class="muted" role="status">'+message+'</p>'+
   '<div class="grid">'+reading("Визиты сайта",m.siteVisits,p.siteVisits)+reading("Просмотры сайта",m.siteViews,p.siteViews)+
   reading("Остаток в Директе",balance,null," "+esc(yandexBalance?.currency||"₽"))+'</div>'+
-  (impressionsMessage?'<p class="muted">'+impressionsMessage+'</p>':"")+
+  (impressionsMessage?'<p class="muted">'+impressionsMessage+(report?.directStats?.code?' Код Яндекса: '+esc(report.directStats.code)+'.':'')+'</p>':"")+
   (yandexState==="loading"?"":button("Обновить данные","refresh-yandex"))+'</section>';
 }
 function diagnosis(m,p){
