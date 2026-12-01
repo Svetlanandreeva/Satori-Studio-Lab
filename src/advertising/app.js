@@ -45,18 +45,83 @@ function totals(rows,first=start,last=end){
  result.cac=ratio(result.spend,result.paid);
  return result;
 }
+const crmToken=document.documentElement.dataset.crm==="true"?localStorage.getItem("satori_admin_token"):null;
+let yandexPeriods=null, yandexBalance=null, yandexState="", request=null;
+function yandexGet(path,signal){
+ return fetch("/api/admin/advertising"+path,{
+  headers:{Authorization:"Bearer "+crmToken},cache:"no-store",signal,
+ }).then(response=>{
+  if(!response.ok)throw Error("Yandex report unavailable");
+  return response.json();
+ });
+}
+function refreshYandex(){
+ if(!crmToken||page!==0)return;
+ const [previousStart,previousEnd]=range();
+ const selected=start+":"+end;
+ if(request?.selected===selected)return;
+ request?.controller.abort();
+ const controller=new AbortController();
+ request={selected,controller};
+ yandexPeriods=null;
+ yandexState="loading";
+ const report=(from,to)=>yandexGet("?"+new URLSearchParams({from,to}),controller.signal);
+ Promise.allSettled([report(start,end),report(previousStart,previousEnd)]).then(results=>{
+  if(controller.signal.aborted)return;
+  yandexPeriods=results.map(result=>result.status==="fulfilled"?result.value:null);
+  yandexState=yandexPeriods[0]?"ready":"error";
+  if(page===0)render();
+ });
+}
+const liveValue=metric=>metric?.status==="ok"&&Number.isFinite(metric.value)?metric.value:null;
 function comparison(scope="Итого",name){
  const [a,b]=range();
  const rows=data.reports.filter(r=>r.scope===scope&&(name==null||name===r.name));
- return [totals(rows.filter(r=>inRange(r)),start,end),totals(rows.filter(r=>inRange(r,a,b)),a,b)];
+ const periods=[totals(rows.filter(r=>inRange(r)),start,end),totals(rows.filter(r=>inRange(r,a,b)),a,b)];
+ if(scope==="Итого"&&name==null&&yandexPeriods){
+  periods.forEach((total,index)=>{
+   const report=yandexPeriods[index];
+   total.liveClicks=liveValue(report?.clicks);
+   total.liveSpend=liveValue(report?.spend);
+   total.siteVisits=liveValue(report?.siteVisits);
+   total.siteViews=liveValue(report?.views);
+   total.clicks=total.liveClicks??total.clicks;
+   total.spend=total.liveSpend??total.spend;
+   if(total.liveClicks!=null||total.liveSpend!=null){
+    total.cpc=ratio(total.liveSpend,total.liveClicks);
+    total.ctr=null;
+   }
+   if(total.liveSpend!=null)total.cpl=total.cpql=total.cac=null;
+  });
+ }
+ return periods;
+}
+function yandexStatus(m,p){
+ if(!crmToken)return "";
+ const report=yandexPeriods?.[0];
+ const hasDirect=m.liveClicks!=null||m.liveSpend!=null;
+ const hasMetrika=m.siteVisits!=null||m.siteViews!=null;
+ const message=yandexState==="loading"?"Загружаем статистику Яндекса…":
+  report?.views?.status==="setup"?"Подключение Метрики доступно в настройках Satori Admin.":
+  hasDirect&&hasMetrika?"Директ и Метрика · данные за выбранный период":
+  hasMetrika?"Метрика подключена. Клики и расходы Директа за этот период недоступны.":
+  hasDirect?"Директ подключён. Данные Метрики за этот период недоступны.":
+  "Яндекс не вернул статистику за выбранный период.";
+ const reading=(label,value,previous,unit="")=>'<div class="stage"><span>'+label+'</span><strong>'+fmt(value,unit)+'</strong>'+
+  (previous==null?"":'<small>Было '+fmt(previous,unit)+'</small>')+'</div>';
+ const balance=yandexBalance?.status==="ok"&&Number.isFinite(yandexBalance.value)?yandexBalance.value:null;
+ return '<section class="panel"><h2>Яндекс Директ и Метрика</h2><p class="muted" role="status">'+message+'</p>'+
+  '<div class="grid">'+reading("Визиты сайта",m.siteVisits,p.siteVisits)+reading("Просмотры сайта",m.siteViews,p.siteViews)+
+  reading("Остаток в Директе",balance,null," "+esc(yandexBalance?.currency||"₽"))+'</div>'+
+  (yandexState==="loading"?"":button("Обновить данные","refresh-yandex"))+'</section>';
 }
 function diagnosis(m,p){
  const notes=[];
  if(m.impressions===0)notes.push(["Нет показов","Проверьте статус кампании и объявлений, расписание, географию и доступность бюджета."]);
  if(m.impressions>0&&minimum!=null&&m.impressions<minimum)notes.push(["Мало показов","Показов меньше заданного порога "+fmt(minimum)+". Сверьте охват, расписание и ограничения по кампаниям."]);
  if(m.impressions>0&&p.impressions>m.impressions)notes.push(["Меньше показов, чем в прошлом периоде","Сравните кампании по показам. Проверьте охват, расписание и ограничения."]);
- if(m.impressions>0&&m.clicks===0)notes.push(["Показы без кликов","Сопоставьте объявления с поисковыми запросами и проверьте, где именно накопились показы."]);
- if(m.clicks>0&&m.visits===0)notes.push(["Клики без визитов","Откройте посадочную с мобильного, проверьте редирект, счётчик, UTM и сохранение yclid."]);
+ if(m.impressions>0&&m.liveClicks==null&&m.clicks===0)notes.push(["Показы без кликов","Сопоставьте объявления с поисковыми запросами и проверьте, где именно накопились показы."]);
+ if(m.clicks>0&&m.liveClicks==null&&m.visits===0)notes.push(["Клики без визитов","Откройте посадочную с мобильного, проверьте редирект, счётчик, UTM и сохранение yclid."]);
  if(m.visits>0&&m.leads===0)notes.push(["Визиты без лидов","Отправьте тестовую заявку с мобильного и сверьте успешную отправку, достижение цели и запись в CRM."]);
  if(m.leads>0&&m.qualified===0)notes.push(["Лиды не квалифицированы","Сверьте причины отказа и статус обработки в CRM с запросами, площадками и источниками."]);
  if(m.qualified>0&&m.paid===0)notes.push(["Квалификация без оплат","Сверьте отправленные КП, сроки ответа и текущий этап сделок."]);
@@ -116,25 +181,37 @@ function metricGrid(m,p){
    (delta==null?"":'<small class="delta">Δ '+(delta>0?"+":"")+fmt(delta,unit)+'</small>')+'</div>';
  }
  const tiles=primary.map(k=>{
-  const classes='instrument instrument-'+k+(m[k]==null?' missing':'');
+  const siteVisits=k==="visits"&&m.visits==null&&m.siteVisits!=null;
+  const classes='instrument instrument-'+k+((siteVisits?m.siteVisits:m[k])==null?' missing':'');
   let graphic="";
   if(k==="spend")graphic='<div class="dial-unit">'+budgetDial(m)+'<small>От лимита</small></div>';
   if(k==="impressions"||k==="clicks"||k==="visits")graphic=trend(k,k!=="clicks");
+  if(k==="clicks"&&m.liveClicks!=null)graphic='<div class="card-detail">Директ · итог за период</div>';
+  if(k==="spend"&&m.liveSpend!=null)graphic+='<small>Директ · без НДС</small>';
+  if(siteVisits)graphic='<div class="card-detail">Метрика · все источники</div>';
   if(k==="leads")graphic='<div class="card-detail"><span>Квалифицировано</span><b>'+format("qualified",m.qualified)+'</b></div>';
   if(k==="paid")graphic='<div class="card-detail"><span>Стоимость оплаты</span><b>'+format("cac",m.cac)+'</b></div>';
-  return '<article class="'+classes+'">'+card(k)+graphic+'</article>';
+  const reading=siteVisits
+   ? '<span class="metric-label">Визиты сайта</span><strong class="reading">'+fmt(m.siteVisits)+'</strong><div class="metric-foot"><small>Было '+fmt(p.siteVisits)+'</small></div>'
+   : card(k);
+  return '<article class="'+classes+'">'+reading+graphic+'</article>';
  }).join("");
  return '<div class="instrument-grid">'+tiles+'</div>'+
   '<details class="all-metrics"><summary>Все показатели периода</summary><div class="grid secondary-grid">'+
   Object.keys(metrics).filter(k=>!primary.includes(k)).map(k=>'<article class="metric'+(m[k]==null?' missing':'')+'">'+card(k)+'</article>').join("")+'</div></details>';
 }
+function funnelRate(m,key,previous){
+ if(m.liveClicks!=null&&(key==="clicks"||previous==="clicks"))return null;
+ const rate=ratio(m[key],m[previous]);
+ return rate==null?null:rate*100;
+}
 function summary(){
  const [m,p]=comparison();
  const stages=["impressions","clicks","visits","leads","qualified","paid"];
  const notes=diagnosis(m,p);
- return period()+metricGrid(m,p)+
- '<p class="muted"><small>Сводка берёт строки «Итого». Показатель рассчитывается при заполнении всех дней выбранного периода. При нулевом знаменателе стоимость и доля остаются пустыми.</small></p>'+
- '<section class="panel funnel-panel"><h2>Диагностика воронки</h2><label>Минимум показов за выбранный период<input type="number" id="minimum" min="1" step="1" placeholder="Порог не задан" value="'+(minimum??"")+'"></label><div class="funnel">'+stages.map((k,i)=>'<div class="stage"><span>'+metrics[k]+'</span><strong>'+format(k,m[k])+'</strong>'+(i?'<small>'+fmt((ratio(m[k],m[stages[i-1]])??NaN)*100|| (m[k]===0&&m[stages[i-1]]>0?0:null)," %")+' от прошлого этапа</small>':'')+'</div>').join("")+'</div>'+
+ return period()+metricGrid(m,p)+yandexStatus(m,p)+
+ '<p class="muted"><small>В сводке используются данные Яндекса и строки «Итого» за все дни периода. Остаток в Директе показан на текущий момент. Для воронки нужны визиты из рекламы, а визиты сайта по всем источникам показаны отдельно.</small></p>'+
+ '<section class="panel funnel-panel"><h2>Диагностика воронки</h2><label>Минимум показов за выбранный период<input type="number" id="minimum" min="1" step="1" placeholder="Порог не задан" value="'+(minimum??"")+'"></label><div class="funnel">'+stages.map((k,i)=>'<div class="stage"><span>'+metrics[k]+'</span><strong>'+format(k,m[k])+'</strong>'+(i?'<small>'+fmt(funnelRate(m,k,stages[i-1])," %")+' от прошлого этапа</small>':'')+'</div>').join("")+'</div>'+
  (notes.length?notes.map(([title,hint],i)=>'<div class="note"><h3>'+title+'</h3><p>'+hint+'</p>'+button("В план действий","plan:"+i)+'</div>').join(""):blank(Object.values(m).every(v=>v==null)?"Для диагностики добавьте отчёты за выбранные даты.":"По заполненным этапам условия диагностики не сработали. Сравнение показов требует данных обоих периодов."))+'</section>'+
  heading("Очередь действий",button("Открыть план","page:8"))+cards("actions",data.actions.filter(r=>r.state!=="Готово").sort((a,b)=>a.priority-b.priority),"Добавьте до трёх действий по итогам диагностики.");
 }
@@ -162,6 +239,7 @@ function cards(type,records,empty="Пока нет записей."){
 }
 const subtitles=["Ежедневный контроль расходов, воронки и качества заявок","Эффективность кампаний за равные периоды","Релевантность запросов и результат по каждому запросу","Расходы и заявки по площадкам","Посещения, цели и проверка сценариев","Качество заявок и сверка с целями Метрики","Гипотезы, ограничения и решения","История правок, проверок и условий отката","До трёх активных задач в порядке приоритета"];
 function render(){
+ refreshYandex();
  $("nav").innerHTML=sections.map((s,i)=>'<button type="button" data-do="page:'+i+'" '+(i===page?'class="active" aria-current="page"':'')+'><span aria-hidden="true">'+icons[i]+'</span>'+s+'</button>').join("");
  let body;
  if(page===0)body=summary()+heading("Исходные строки",button("CSV-шаблон","template"))+cards("reports",data.reports.filter(r=>r.scope==="Итого"&&inRange(r)));
@@ -346,13 +424,16 @@ document.addEventListener("click",e=>{
  const [action,a,b]=target.dataset.do.split(":");
  if(action==="page"){page=Number(a);$("menu").setAttribute("aria-expanded","false");render();window.scrollTo(0,0);}
  else if(action==="week"||action==="today"){end=today;start=shift(end,action==="week"?-6:0);render();}
+ else if(action==="refresh-yandex"){request?.controller.abort();request=null;loadBalance();render();}
  else if(action==="close")$("dialog").close();
  else if(action==="template")download("satori-ads-template.csv","\uFEFF"+ordered.join(";")+"\n","text/csv;charset=utf-8");
  else if(action==="export")download("satori-ads-backup-"+today+".json",JSON.stringify(data,null,2),"application/json");
  else if(action==="report")modal("reports");
  else if(action==="edit"){const r=data[a].find(x=>x.id===b);if(r)modal(a,r);}
  else if(action==="plan"){
-  const [title,hint]=diagnosis(...comparison())[Number(a)];
+  const note=diagnosis(...comparison())[Number(a)];
+  if(!note)return;
+  const [title,hint]=note;
   modal("actions",null,{name:hint,comment:title+" · "+start+" — "+end});
  }else if(action==="download"){
   const r=Object.values(data).flat().find(x=>x.id===a);
@@ -364,3 +445,12 @@ const root=document.documentElement;
 root.classList.toggle("light",localStorage.getItem("satori-theme")==="light");
 $("theme").addEventListener("click",()=>localStorage.setItem("satori-theme",root.classList.toggle("light")?"light":"dark"));
 render();
+
+function loadBalance(){
+ if(!crmToken)return;
+ yandexGet("/balance",AbortSignal.timeout(15000)).then(result=>{
+  yandexBalance=result;
+  if(page===0)render();
+ }).catch(()=>{});
+}
+loadBalance();

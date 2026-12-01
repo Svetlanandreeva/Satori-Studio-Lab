@@ -47,13 +47,14 @@ function metric(result, index, isCount = true) {
   return { status: "ok", value: isCount ? Math.round(value) : value, sampled: Boolean(result.data.sampled) };
 }
 
-async function directReport(token, start) {
+async function directReport(token, start, end) {
   const result = await metrikaRequest(clientsURL, token, { counters: String(COUNTER_ID) });
   if (result.status !== "ok") return result;
   if (!Array.isArray(result.data?.clients)) return { status: "unavailable" };
   const logins = [...new Set(result.data.clients.map((client) => client?.chief_login).filter((login) => typeof login === "string" && login))];
   if (!logins.length) return { status: "access" };
   return report(token, start, {
+    date2: end,
     preset: "sources_direct_clicks",
     metrics: "ym:ad:clicks,ym:ad:RUBConvertedAdCost",
     dimensions: "ym:ad:automaticDirectOrder",
@@ -146,30 +147,40 @@ export function createAdminAdvertisingRouter(dataDir) {
 
   router.get("/", async (req, res) => {
     const period = req.query.period ?? "7";
-    const start = periods.get(period);
-    if (!start) return res.status(400).json({ error: "Выберите период отчёта." });
+    const { from, to } = req.query;
+    const validDate = (date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+    const custom = from !== undefined || to !== undefined;
+    const start = custom ? from : periods.get(period);
+    const end = custom ? to : "today";
+    if (!start || (custom && (!validDate(start) || !validDate(end) || end < start))) return res.status(400).json({ error: "Выберите период отчёта." });
 
+    const cacheKey = custom ? `${start}:${end}` : period;
     try {
       const version = connectionVersion;
       const token = await readToken(tokenFile, process.env.YANDEX_METRIKA_REPORT_TOKEN || process.env.YANDEX_METRIKA_TOKEN);
-      if (!token) return res.json({ views: unavailable("setup"), clicks: unavailable("setup"), spend: unavailable("setup") });
+      if (!token) return res.json({ views: unavailable("setup"), siteVisits: unavailable("setup"), clicks: unavailable("setup"), spend: unavailable("setup") });
 
-      let entry = cache.get(period);
+      let entry = cache.get(cacheKey);
       if (!entry || entry.version !== version || entry.expiresAt <= Date.now()) {
         const result = Promise.all([
-          report(token, start, { metrics: "ym:s:pageviews" }),
-          directReport(token, start),
+          report(token, start, { date2: end, metrics: "ym:s:pageviews,ym:s:visits" }),
+          directReport(token, start, end),
         ]).then(([traffic, ads]) => {
           const views = metric(traffic, 0);
+          const siteVisits = metric(traffic, 1);
           const clicks = metric(ads, 0);
           const spend = metric(ads, 1, false);
           if ([views, clicks, spend].some((item) => item.status === "unavailable")) {
-            if (cache.get(period) === entry) entry.expiresAt = Date.now() + 10_000;
+            if (cache.get(cacheKey) === entry) entry.expiresAt = Date.now() + 10_000;
           }
-          return { views, clicks, spend };
+          return { views, siteVisits, clicks, spend };
         });
         entry = { result, version, expiresAt: Date.now() + cacheMs };
-        if (version === connectionVersion) cache.set(period, entry);
+        if (version === connectionVersion) {
+          if (cache.size >= 100) cache.delete(cache.keys().next().value);
+          cache.set(cacheKey, entry);
+        }
       }
       res.json(await entry.result);
     } catch {
