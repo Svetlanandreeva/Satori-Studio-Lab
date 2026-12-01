@@ -64,6 +64,39 @@ function Schedule({ projects, today, open }: { projects: Project[]; today: strin
   </section>;
 }
 
+const projectColors = ["#9ddaff", "#c5f96c", "#e7b5f6", "#789aff"];
+
+function ProjectBreakdown({ projects, open, overdue }: { projects: Project[]; open: Project[]; overdue: Project[] }) {
+  const groups = [
+    { label: "В работе", count: open.length - overdue.length },
+    { label: "Просрочено", count: overdue.length },
+    { label: "Завершено", count: projects.filter(project => project.status === "done").length },
+    { label: "Отменено", count: projects.filter(project => project.status === "canceled").length },
+  ];
+  let position = 0;
+  const segments = groups.map(({ count }, index) => {
+    const start = position;
+    position += projects.length ? count / projects.length * 100 : 0;
+    return `${projectColors[index]} ${start}% ${position}%`;
+  });
+  const background = projects.length ? `conic-gradient(${segments.join(",")})` : "#536585";
+  return (
+    <section className="overview-card overview-project-breakdown">
+      <header className="overview-card-head"><h2><FolderOpen size={19} /> Статус проектов</h2></header>
+      <div className="overview-breakdown-body">
+        <div className="overview-project-ring" style={{ background }} aria-hidden="true">
+          <div><strong>{projects.length}</strong><span>проектов</span></div>
+        </div>
+        <dl aria-label={`Всего проектов: ${projects.length}`}>
+          {groups.map(({ label, count }, index) => <div key={label}>
+            <dt><i style={{ background: projectColors[index] }} />{label}</dt><dd>{count}</dd>
+          </div>)}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 export default function AdminOverview({ token, unread, newOrders, go, openProject, openSettings }: {
   token: string;
   unread: number;
@@ -111,6 +144,8 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
     <div className="fa-page-head">
       <div><h1>Дашборд</h1><p>{headingDate.format(now)}</p></div>
     </div>
+    <div className="overview-bento">
+    {projects && <ProjectBreakdown projects={projects} open={open} overdue={overdue} />}
     <div className="overview-shortcuts">
       <button type="button" className="overview-card overview-counter" onClick={() => go("projects")}>
         <span><FolderOpen size={17} /> Открытые проекты <ArrowUpRight size={15} /></span>
@@ -125,6 +160,7 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
         <span><ClipboardList size={17} /> Новые заказы <ArrowUpRight size={15} /></span>
         <strong>{newOrders}</strong>
       </button>
+    </div>
     </div>
     <AdminAdvertising token={token} openSettings={openSettings} />
     <AdminSeasonality token={token} />

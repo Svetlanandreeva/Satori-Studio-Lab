@@ -308,3 +308,46 @@ header {border-color:color-mix(in srgb,var(--text) 24%,transparent)}
 @media(forced-colors:active) {
   .dashboard-hero h1,.instrument:not(.missing) .reading {background:none;color:CanvasText}
 }
+
+/* Match the host CRM when embedded. */
+:root[data-crm] {
+  color-scheme:light;
+  --bg:#edf5fb;
+  --side:#152443;
+  --panel:#fff;
+  --line:#cfdeed;
+  --text:#17213a;
+  --muted:#435471;
+  --accent:#2859a8;
+  --fill:#e2edfa;
+  --button:#254c9d;
+  --shadow:#22467a16;
+  --surface:linear-gradient(145deg,#deecff,#eef8fb);
+  --ink:#2859a8;
+  --track:#9ab4d6;
+  --mono:system-ui,sans-serif;
+}
+[data-crm] aside {color:#edf4ff;border-color:#26395d}
+[data-crm] aside :is(nav button, small,.sidefoot) {color:#d7e4ff}
+[data-crm] aside nav button.active {background:#c5f96c;color:#192b20;box-shadow:none}
+[data-crm] aside button#menu,[data-crm] aside button#theme {background:#26395d;color:#fff}
+[data-crm] aside button#theme {display:none}
+[data-crm] .dashboard-hero h1,[data-crm] .instrument:not(.missing) .reading {background:none;color:var(--text);text-transform:none}
+[data-crm] .instrument {background:var(--panel);border-radius:23px}
+[data-crm] .instrument-spend {
+  --text:#fff;
+  --muted:#dbeafe;
+  --track:#94b4dc;
+  --accent:#c5f96c;
+  --fill:#233c67;
+  background:linear-gradient(145deg,#171b43,#214984);
+  color:var(--text);
+}
+[data-crm] :is(.panel,.period,.hero:not(.dashboard-hero)) {border-radius:20px}
+[data-crm] .stage {background:#e8f1fa}
+@media(max-width:740px) {
+  [data-crm] aside {grid-template-columns:1fr auto}
+  [data-crm] .sidefoot {display:none}
+  [data-crm] nav {grid-row:2}
+  [data-crm] .instrument {border-radius:18px}
+}
