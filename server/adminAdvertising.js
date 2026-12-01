@@ -63,6 +63,53 @@ async function directReport(token, start, end) {
   });
 }
 
+async function directImpressions(token, from, to) {
+  if (!token) return { status: "setup" };
+  try {
+    const response = await fetch("https://api.direct.yandex.ru/json/v5/reports", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        processingMode: "auto",
+        skipReportHeader: "true",
+        skipReportSummary: "true",
+      },
+      body: JSON.stringify({ params: {
+        SelectionCriteria: { DateFrom: from, DateTo: to },
+        FieldNames: ["Date", "Impressions", "Clicks"],
+        ReportName: `Satori performance ${from} ${to}`,
+        ReportType: "ACCOUNT_PERFORMANCE_REPORT",
+        DateRangeType: "CUSTOM_DATE",
+        Format: "TSV",
+        IncludeVAT: "NO",
+      } }),
+      signal: AbortSignal.timeout(8000),
+      redirect: "error",
+    });
+    if (response.status === 201 || response.status === 202) return { status: "pending" };
+    if (response.status === 401 || response.status === 403) return { status: "access" };
+    if (!response.ok) return { status: "unavailable" };
+    const [header, ...lines] = (await response.text()).trim().split(/\r?\n/);
+    if (header !== "Date\tImpressions\tClicks") return { status: "unavailable" };
+    const daily = [];
+    let impressions = 0;
+    let clicks = 0;
+    for (const line of lines) {
+      const [date, shown, clicked] = line.split("\t");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d+$/.test(shown) || !/^\d+$/.test(clicked)) {
+        return { status: "unavailable" };
+      }
+      impressions += Number(shown);
+      clicks += Number(clicked);
+      daily.push([date, Number(shown)]);
+    }
+    return { status: "ok", impressions, clicks, daily };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
 async function directBalance(token) {
   try {
     const response = await fetch(directURL, {
@@ -159,22 +206,23 @@ export function createAdminAdvertisingRouter(dataDir) {
     try {
       const version = connectionVersion;
       const token = await readToken(tokenFile, process.env.YANDEX_METRIKA_REPORT_TOKEN || process.env.YANDEX_METRIKA_TOKEN);
-      if (!token) return res.json({ views: unavailable("setup"), siteVisits: unavailable("setup"), clicks: unavailable("setup"), spend: unavailable("setup") });
 
       let entry = cache.get(cacheKey);
       if (!entry || entry.version !== version || entry.expiresAt <= Date.now()) {
         const result = Promise.all([
-          report(token, start, { date2: end, metrics: "ym:s:pageviews,ym:s:visits" }),
-          directReport(token, start, end),
-        ]).then(([traffic, ads]) => {
+          token ? report(token, start, { date2: end, metrics: "ym:s:pageviews,ym:s:visits" }) : { status: "setup" },
+          token ? directReport(token, start, end) : { status: "setup" },
+          custom ? readToken(directTokenFile, process.env.YANDEX_DIRECT_BALANCE_TOKEN)
+            .then((directToken) => directImpressions(directToken, start, end)) : null,
+        ]).then(([traffic, ads, directStats]) => {
           const views = metric(traffic, 0);
           const siteVisits = metric(traffic, 1);
           const clicks = metric(ads, 0);
           const spend = metric(ads, 1, false);
-          if ([views, clicks, spend].some((item) => item.status === "unavailable")) {
+          if ([views, clicks, spend, directStats].some((item) => item?.status === "unavailable" || item?.status === "pending")) {
             if (cache.get(cacheKey) === entry) entry.expiresAt = Date.now() + 10_000;
           }
-          return { views, siteVisits, clicks, spend };
+          return { views, siteVisits, clicks, spend, directStats };
         });
         entry = { result, version, expiresAt: Date.now() + cacheMs };
         if (version === connectionVersion) {
@@ -241,6 +289,8 @@ export function createAdminAdvertisingRouter(dataDir) {
     }
     try {
       await saveToken(directTokenFile, token);
+      connectionVersion++;
+      cache.clear();
       balanceCache = { result: Promise.resolve(balance), expiresAt: Date.now() + cacheMs };
       res.sendStatus(204);
     } catch {

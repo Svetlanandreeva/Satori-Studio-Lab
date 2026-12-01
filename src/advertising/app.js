@@ -83,6 +83,12 @@ function comparison(scope="Итого",name){
    const report=yandexPeriods[index];
    total.liveClicks=liveValue(report?.clicks);
    total.liveSpend=liveValue(report?.spend);
+   const direct=report?.directStats;
+   if(direct?.status==="ok"&&Number.isFinite(direct.impressions)&&Number.isFinite(direct.clicks)){
+    total.liveImpressions=direct.impressions;
+    total.impressions=direct.impressions;
+    total.directCtr=ratio(direct.clicks,direct.impressions);
+   }
    total.siteVisits=liveValue(report?.siteVisits);
    total.siteViews=liveValue(report?.views);
    total.clicks=total.liveClicks??total.clicks;
@@ -91,6 +97,7 @@ function comparison(scope="Итого",name){
     total.cpc=ratio(total.liveSpend,total.liveClicks);
     total.ctr=null;
    }
+   if(total.liveImpressions!=null)total.ctr=total.directCtr==null?null:total.directCtr*100;
    if(total.liveSpend!=null)total.cpl=total.cpql=total.cac=null;
   });
  }
@@ -109,10 +116,17 @@ function yandexStatus(m,p){
   "Яндекс не вернул статистику за выбранный период.";
  const reading=(label,value,previous,unit="")=>'<div class="stage"><span>'+label+'</span><strong>'+fmt(value,unit)+'</strong>'+
   (previous==null?"":'<small>Было '+fmt(previous,unit)+'</small>')+'</div>';
+ const impressionsMessage={
+  setup:"Для показов нужен доступ к отчётам API Директа. Подключение находится в настройках Satori Admin.",
+  access:"У подключения Директа нет доступа к отчёту по показам.",
+  pending:"Директ готовит отчёт по показам. Обновите данные чуть позже.",
+  unavailable:"Отчёт по показам временно недоступен.",
+ }[report?.directStats?.status];
  const balance=yandexBalance?.status==="ok"&&Number.isFinite(yandexBalance.value)?yandexBalance.value:null;
  return '<section class="panel"><h2>Яндекс Директ и Метрика</h2><p class="muted" role="status">'+message+'</p>'+
   '<div class="grid">'+reading("Визиты сайта",m.siteVisits,p.siteVisits)+reading("Просмотры сайта",m.siteViews,p.siteViews)+
   reading("Остаток в Директе",balance,null," "+esc(yandexBalance?.currency||"₽"))+'</div>'+
+  (impressionsMessage?'<p class="muted">'+impressionsMessage+'</p>':"")+
   (yandexState==="loading"?"":button("Обновить данные","refresh-yandex"))+'</section>';
 }
 function diagnosis(m,p){
@@ -120,7 +134,7 @@ function diagnosis(m,p){
  if(m.impressions===0)notes.push(["Нет показов","Проверьте статус кампании и объявлений, расписание, географию и доступность бюджета."]);
  if(m.impressions>0&&minimum!=null&&m.impressions<minimum)notes.push(["Мало показов","Показов меньше заданного порога "+fmt(minimum)+". Сверьте охват, расписание и ограничения по кампаниям."]);
  if(m.impressions>0&&p.impressions>m.impressions)notes.push(["Меньше показов, чем в прошлом периоде","Сравните кампании по показам. Проверьте охват, расписание и ограничения."]);
- if(m.impressions>0&&m.liveClicks==null&&m.clicks===0)notes.push(["Показы без кликов","Сопоставьте объявления с поисковыми запросами и проверьте, где именно накопились показы."]);
+ if(m.impressions>0&&m.liveImpressions==null&&m.liveClicks==null&&m.clicks===0)notes.push(["Показы без кликов","Сопоставьте объявления с поисковыми запросами и проверьте, где именно накопились показы."]);
  if(m.clicks>0&&m.liveClicks==null&&m.visits===0)notes.push(["Клики без визитов","Откройте посадочную с мобильного, проверьте редирект, счётчик, UTM и сохранение yclid."]);
  if(m.visits>0&&m.leads===0)notes.push(["Визиты без лидов","Отправьте тестовую заявку с мобильного и сверьте успешную отправку, достижение цели и запись в CRM."]);
  if(m.leads>0&&m.qualified===0)notes.push(["Лиды не квалифицированы","Сверьте причины отказа и статус обработки в CRM с запросами, площадками и источниками."]);
@@ -135,6 +149,8 @@ function period(){
  return '<div class="period"><label>Начало<input type="date" id="start" value="'+start+'"></label><label>Конец<input type="date" id="end" value="'+end+'"></label>'+button("7 дней","week")+button("Сегодня","today")+'<p class="muted">Сравнение с '+a+' — '+b+'</p></div>';
 }
 function dailySeries(key){
+ const direct=yandexPeriods?.[0]?.directStats;
+ if(key==="impressions"&&direct?.status==="ok")return direct.daily;
  const rows=data.reports.filter(row=>row.scope==="Итого"&&inRange(row));
  const byDate=new Map();
  for(const row of rows){
@@ -186,6 +202,7 @@ function metricGrid(m,p){
   let graphic="";
   if(k==="spend")graphic='<div class="dial-unit">'+budgetDial(m)+'<small>От лимита</small></div>';
   if(k==="impressions"||k==="clicks"||k==="visits")graphic=trend(k,k!=="clicks");
+  if(k==="impressions"&&m.liveImpressions!=null)graphic+='<small>Директ · рекламный аккаунт</small>';
   if(k==="clicks"&&m.liveClicks!=null)graphic='<div class="card-detail">Директ · итог за период</div>';
   if(k==="spend"&&m.liveSpend!=null)graphic+='<small>Директ · без НДС</small>';
   if(siteVisits)graphic='<div class="card-detail">Метрика · все источники</div>';
@@ -201,7 +218,7 @@ function metricGrid(m,p){
   Object.keys(metrics).filter(k=>!primary.includes(k)).map(k=>'<article class="metric'+(m[k]==null?' missing':'')+'">'+card(k)+'</article>').join("")+'</div></details>';
 }
 function funnelRate(m,key,previous){
- if(m.liveClicks!=null&&(key==="clicks"||previous==="clicks"))return null;
+ if((m.liveClicks!=null||m.liveImpressions!=null)&&(key==="clicks"||previous==="clicks"))return null;
  const rate=ratio(m[key],m[previous]);
  return rate==null?null:rate*100;
 }
