@@ -180,7 +180,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     }
   }
   function authFail(res:Response){ if(res.status===401){localStorage.removeItem(TOKEN_KEY);onLogout();return true;} return false; }
-  async function reload(){ setLoading(true); setError(""); try { const [pr,or,lr,gr,hr,cr]=await Promise.all([fetch("/api/products"),fetch("/api/admin/orders",{headers:auth}),fetch("/api/admin/leads",{headers:auth}),fetch("/api/gallery"),fetch("/api/hero"),fetch("/api/admin/promocodes",{headers:auth})]); if(authFail(or)||authFail(lr)||authFail(cr))return; if(!lr.ok)throw new Error("Не удалось загрузить заявки"); const [p,o,l,g,h,c]=await Promise.all([pr.json(),or.json(),lr.json(),gr.json(),hr.json(),cr.json()]); setProducts(p);setOrders(o);setLeads(l);setGallery(g);setHero(h);setPromos(c);setSelectedOrder(x=>x||o[0]?.id||"");setSelectedLead(x=>x||l[0]?.id||""); } catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить данные");} finally{setLoading(false);} }
+  async function reload(){ setLoading(true); setError(""); try { const [pr,or,lr,gr,hr,cr]=await Promise.all([fetch("/api/products"),fetch("/api/admin/orders",{headers:auth}),fetch("/api/admin/leads",{headers:auth,cache:"no-store"}),fetch("/api/gallery"),fetch("/api/hero"),fetch("/api/admin/promocodes",{headers:auth})]); if(authFail(or)||authFail(lr)||authFail(cr))return; if(!lr.ok)throw new Error("Не удалось загрузить заявки"); const [p,o,l,g,h,c]=await Promise.all([pr.json(),or.json(),lr.json(),gr.json(),hr.json(),cr.json()]); setProducts(p);setOrders(o);setLeads(l);setGallery(g);setHero(h);setPromos(c);setSelectedOrder(x=>x||o[0]?.id||"");setSelectedLead(x=>x||l[0]?.id||""); } catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить данные");} finally{setLoading(false);} }
   useEffect(()=>{void reload();},[]);
   async function upload(file:File){return uploadFile(file,token)}
   async function saveProduct(data:Partial<Product>, current:Product|"new"){const url=current==="new"?"/api/admin/products":`/api/admin/products/${current.id}`;const res=await fetch(url,{method:current==="new"?"POST":"PUT",headers:auth,body:JSON.stringify(data)});if(authFail(res))return;if(!res.ok)throw new Error("Не удалось сохранить товар");await reload();setEditing(null);}
@@ -393,6 +393,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
   const [showMail,setShowMail]=useState(false);
   const [busyId,setBusyId]=useState("");
   const [actionError,setActionError]=useState("");
+  const [saveNotice,setSaveNotice]=useState("");
   const activeLeads=leads.filter(lead=>!lead.isSpam);
   const spamLeads=leads.filter(lead=>lead.isSpam);
   const unread=activeLeads.filter(lead=>!lead.read);
@@ -413,6 +414,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
     if(busyId)return;
     setBusyId(lead.id);
     setActionError("");
+    setSaveNotice("");
     try{
       const res=await fetch(`/api/admin/leads/${encodeURIComponent(lead.id)}`,{
         method:"PATCH",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
@@ -420,7 +422,12 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
       });
       const result=await res.json().catch(()=>({}));
       if(!res.ok)throw new Error(result.error||(res.status===404?"Нужна публикация серверного обновления":"Не удалось обновить заявку"));
+      if(result.id!==lead.id||Object.entries(patch).some(([field,value])=>result[field]!==value)){
+        throw new Error("Сервер не подтвердил сохранение. Попробуйте ещё раз.");
+      }
       onUpdated({id:lead.id,status:result.status,isSpam:result.isSpam,read:result.read});
+      setSaveNotice(patch.isSpam === true ? "Заявка сохранена в папке «Спам»."
+        : patch.isSpam === false ? "Заявка возвращена во входящие." : "Изменения сохранены.");
     }catch(err){setActionError(err instanceof Error?err.message:"Ошибка сохранения");}
     finally{setBusyId("");}
   }
@@ -444,12 +451,15 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
   }
   async function readAll(){
     if(busyId)return;
+    setBusyId("read-all");
     setActionError("");
+    setSaveNotice("");
     try{
       const res=await fetch("/api/admin/leads/read-all",{method:"POST",headers:{Authorization:`Bearer ${token}`}});
       if(!res.ok)throw new Error("Не удалось отметить заявки прочитанными");
       onChanged();
     }catch(err){setActionError(err instanceof Error?err.message:"Ошибка сохранения");}
+    finally{setBusyId("");}
   }
   function statusSelect(lead:Lead,description:string){
     return <select className="fa-lead-status" aria-label={description} title={description}
@@ -495,6 +505,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
       </div>
     </div>
     {actionError&&<div className="fa-error fa-lead-action-error" role="alert">{actionError}</div>}
+    {saveNotice&&<p role="status">{saveNotice}</p>}
     <div className="fa-leads-split">
       <section className="fa-card fa-inbox fa-lead-inbox">
         <div className="fa-inbox-head"><span>{filter==="spam"?"СПАМ":"ВХОДЯЩИЕ"}</span><b>{filter==="spam"?`${spamLeads.length} в папке`:`${unread.length} новых`}</b></div>

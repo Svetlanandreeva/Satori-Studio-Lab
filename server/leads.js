@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, rename, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,8 +8,6 @@ import { randomUUID } from "node:crypto";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LEADS_FILE = path.join(__dirname, "data", "leads.json");
 const CRM_FILE = path.join(__dirname, "..", "crm", "data", "crm.json");
-
-let writeQueue = Promise.resolve();
 
 async function readLeads() {
   if (!existsSync(LEADS_FILE)) return [];
@@ -64,9 +63,44 @@ export async function syncLeadToCrmV2(lead) {
   }
 }
 
-function withWriteLock(fn) {
-  writeQueue = writeQueue.then(fn, fn);
-  return writeQueue;
+async function saveLeads(leads) {
+  const target = await realpath(LEADS_FILE).catch(error => {
+    if (error.code === "ENOENT") return LEADS_FILE;
+    throw error;
+  });
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  try {
+    const file = await open(temporary, "wx", 0o600);
+    try {
+      await file.writeFile(JSON.stringify(leads, null, 2), "utf-8");
+      await file.sync();
+    } finally { await file.close(); }
+    await rename(temporary, target);
+    const directory = await open(path.dirname(target), "r");
+    try { await directory.sync(); }
+    finally { await directory.close(); }
+  } finally { await rm(temporary, { force: true }); }
+}
+
+async function withWriteLock(fn) {
+  await mkdir(path.dirname(LEADS_FILE), { recursive: true });
+  const target = await realpath(LEADS_FILE).catch(error => {
+    if (error.code === "ENOENT") return LEADS_FILE;
+    throw error;
+  });
+  // The storefront backend and legacy admin can share this file across processes.
+  const lock = spawn("flock", ["-x", "-w", "8", `${target}.lock`, "sh", "-c", "printf ready; cat >/dev/null"]);
+  lock.stdin.on("error", () => {});
+  try {
+    await new Promise((resolve, reject) => {
+      lock.once("error", reject);
+      lock.once("exit", () => reject(new Error("Не удалось заблокировать хранилище заявок.")));
+      lock.stdout.once("data", resolve);
+    });
+    return await fn();
+  } finally {
+    lock.stdin.end();
+  }
 }
 
 export async function listLeads() {
@@ -83,7 +117,7 @@ export async function createLead(data, { initialStatus = "Новая", mailId } 
     const id = randomUUID();
     const lead = { ...data, id, crmNumber: crmNumber(id), createdAt: new Date().toISOString(), read: initialStatus !== "Новая", status: initialStatus, isSpam: false };
     leads.push(lead);
-    await writeFile(LEADS_FILE, JSON.stringify(leads, null, 2), "utf-8");
+    await saveLeads(leads);
     return lead;
   });
 }
@@ -103,7 +137,7 @@ export async function updateLead(id, patch, adminComment) {
       }] };
     }
     leads[idx] = { ...leads[idx], ...patch, crmNumber: leads[idx].crmNumber || crmNumber(id) };
-    await writeFile(LEADS_FILE, JSON.stringify(leads, null, 2), "utf-8");
+    await saveLeads(leads);
     return leads[idx];
   });
 }
@@ -112,7 +146,7 @@ export async function markAllLeadsRead() {
   return withWriteLock(async () => {
     const leads = await readLeads();
     const next = leads.map((l) => (l.read ? l : { ...l, read: true }));
-    await writeFile(LEADS_FILE, JSON.stringify(next, null, 2), "utf-8");
+    await saveLeads(next);
     return next;
   });
 }
@@ -127,7 +161,7 @@ export async function deleteLeadIfSpam(id) {
     if (index < 0) return "missing";
     if (leads[index].isSpam !== true) return "not-spam";
     leads.splice(index, 1);
-    await writeFile(LEADS_FILE, JSON.stringify(leads, null, 2), "utf-8");
+    await saveLeads(leads);
     return "deleted";
   });
 }
@@ -136,7 +170,7 @@ export async function deleteLead(id) {
   return withWriteLock(async () => {
     const leads = await readLeads();
     const next = leads.filter((l) => l.id !== id);
-    await writeFile(LEADS_FILE, JSON.stringify(next, null, 2), "utf-8");
+    await saveLeads(next);
     return next.length !== leads.length;
   });
 }

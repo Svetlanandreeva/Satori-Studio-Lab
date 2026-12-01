@@ -270,6 +270,7 @@ app.post("/api/leads", async (req, res) => {
 });
 
 app.get("/api/admin/leads", requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const leads = await listLeads();
     res.json(leads.slice().reverse());
