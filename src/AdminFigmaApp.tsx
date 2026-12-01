@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import PortfolioAdminPage from "./PortfolioAdminPage";
 import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
+import AdminAdvertisingCabinet from "./AdminAdvertisingCabinet";
 import AdminSettings from "./AdminSettings";
 import {
   ArrowLeft, BarChart3, ChevronDown, Copy, ExternalLink, Home, Inbox, LogOut, Menu,
@@ -14,8 +15,6 @@ const TOKEN_KEY = "satori_admin_token";
 const CATEGORIES = ["Декор", "Лампы", "Украшения"];
 const FULFILLMENT_STATUSES = ["Новый", "В работе", "Собран", "Отправлен", "Выполнен", "Отменён"];
 const LEAD_STATUSES = ["Новая", "Связаться", "В работе", "Ожидаем ответ", "Завершена", "Отказ"] as const;
-
-const ADVERTISING_URL = "https://satori-ads-control.lanaandreeva.chatgpt.site";
 
 type AdminTab = "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
 type HeroSlide = { type: "image" | "video"; url: string };
@@ -195,10 +194,6 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       if (!window.confirm("В редакторе есть неопубликованные изменения. Перейти без сохранения?")) return;
       setPortfolioDirty(false);
     }
-    if (destination === "advertising") {
-      window.location.assign(ADVERTISING_URL);
-      return;
-    }
     if (tab !== "projects" && destination === "projects") setInitialProjectId(projectId);
     setTab(destination);
     setMobileMenu(false);
@@ -211,6 +206,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   return <div className="admin-figma"><Shell tab={tab} nav={nav} countFor={countFor} go={go} onLogout={onLogout} mobileMenu={mobileMenu} setMobileMenu={setMobileMenu}>
     {loading?<div className="fa-loading">Загрузка…</div>:<>{error&&<div className="fa-error">{error}</div>}
       {tab==="orders"&&<OrdersPage orders={orders} selectedId={selectedOrder} setSelectedId={setSelectedOrder} search={orderSearch} setSearch={setOrderSearch} token={token} onChanged={reload}/>} 
+      {tab==="advertising"&&<AdminAdvertisingCabinet/>}
       {tab==="settings"&&<AdminSettings token={token}/>}
       {tab==="overview"&&<AdminOverview token={token} unread={unread} newOrders={newOrders} go={go} openProject={(id)=>go("projects",id)} openSettings={()=>go("settings")}/>}
       {tab==="projects"&&<AdminProjectsPage token={token} leads={leads} orders={orders} onOrderChanged={()=>void refreshProjectOrders()} initialProjectId={initialProjectId} onDirtyChange={setProjectsDirty}/>}
