@@ -211,17 +211,20 @@ export function createAdminAdvertisingRouter(dataDir) {
     const end = custom ? to : "today";
     if (!start || (custom && (!validDate(start) || !validDate(end) || end < start))) return res.status(400).json({ error: "Выберите период отчёта." });
 
-    const cacheKey = custom ? `${start}:${end}` : period;
+    const impressionsOnly = custom && req.query.report === "impressions";
+    const includeImpressions = custom && (impressionsOnly || req.query.report !== "traffic");
+    const cacheKey = custom ? `${start}:${end}:${impressionsOnly ? "impressions" : includeImpressions ? "all" : "traffic"}` : period;
     try {
       const version = connectionVersion;
       const token = await readToken(tokenFile, process.env.YANDEX_METRIKA_REPORT_TOKEN || process.env.YANDEX_METRIKA_TOKEN);
+      const trafficToken = impressionsOnly ? null : token;
 
       let entry = cache.get(cacheKey);
       if (!entry || entry.version !== version || entry.expiresAt <= Date.now()) {
         const result = Promise.all([
-          token ? report(token, start, { date2: end, metrics: "ym:s:pageviews,ym:s:visits" }) : { status: "setup" },
-          token ? directReport(token, start, end) : { status: "setup" },
-          custom ? readToken(directTokenFile, process.env.YANDEX_DIRECT_BALANCE_TOKEN)
+          trafficToken ? report(trafficToken, start, { date2: end, metrics: "ym:s:pageviews,ym:s:visits" }) : { status: "setup" },
+          trafficToken ? directReport(trafficToken, start, end) : { status: "setup" },
+          includeImpressions ? readToken(directTokenFile, process.env.YANDEX_DIRECT_BALANCE_TOKEN)
             .then((directToken) => directImpressions(directToken || token, start, end)) : null,
         ]).then(([traffic, ads, directStats]) => {
           const views = metric(traffic, 0);

@@ -334,7 +334,7 @@
 }
 .admin-figma .overview-project-breakdown h2 { color:#fff; }
 .overview-breakdown-body { display:flex; flex-wrap:wrap; align-items:center; gap:clamp(16px,3vw,28px); padding-top:14px; }
-.overview-project-ring { width:clamp(105px,12vw,158px); aspect-ratio:1; border-radius:50%; padding:11px; }
+.overview-project-ring { --ring-size:clamp(105px,12vw,158px); width:var(--ring-size); height:var(--ring-size); flex:none; align-self:center; box-sizing:border-box; border-radius:50%; padding:11px; }
 .overview-project-ring > div { height:100%; display:grid; place-content:center; text-align:center; background:#192c56; border-radius:50%; }
 .overview-project-ring strong { font-size:clamp(26px,4vw,48px); line-height:1; }
 .overview-project-ring span { font-size:.8rem; color:#d5e5ff; }

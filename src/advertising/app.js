@@ -55,33 +55,51 @@ function yandexGet(path,signal){
   return response.json();
  });
 }
-let yandexRetryTimer;
-function refreshYandex(retries=0){
+function refreshYandex(){
  if(!crmToken||page!==0)return;
  const [previousStart,previousEnd]=range();
  const selected=start+":"+end;
  if(request?.selected===selected)return;
  request?.controller.abort();
- clearTimeout(yandexRetryTimer);
  const controller=new AbortController();
  request={selected,controller};
- yandexPeriods=null;
+ yandexPeriods=[{},{}];
  yandexState="loading";
- const report=(from,to)=>yandexGet("?"+new URLSearchParams({from,to}),controller.signal);
- Promise.allSettled([report(start,end),report(previousStart,previousEnd)]).then(results=>{
-  if(controller.signal.aborted)return;
-  yandexPeriods=results.map(result=>result.status==="fulfilled"?result.value:null);
-  yandexState=yandexPeriods[0]?"ready":"error";
-  if(page===0)render();
-  const pending=yandexPeriods.filter(result=>result?.directStats?.status==="pending");
-  if(pending.length&&retries<4){
-   const seconds=Math.max(...pending.map(result=>result.directStats.retrySeconds||10));
-   yandexRetryTimer=setTimeout(()=>{
-    if(controller.signal.aborted||page!==0)return;
-    request=null;
-    refreshYandex(retries+1);
-   },seconds*1000+1000);
+ const report=async(from,to,type)=>{
+  const timeout=setTimeout(()=>controller.abort(),22000);
+  try{
+   return await yandexGet("?"+new URLSearchParams({from,to,report:type}),controller.signal);
+  }finally{clearTimeout(timeout);}
+ };
+ const update=()=>{if(page===0)render();};
+ async function loadTraffic(from,to,index){
+  try{
+   const result=await report(from,to,"traffic");
+   if(request?.controller!==controller)return;
+   Object.assign(yandexPeriods[index],{views:result.views,siteVisits:result.siteVisits,clicks:result.clicks,spend:result.spend});
+   if(index===0)yandexState="ready";
+  }catch{
+   if(request?.controller!==controller)return;
+   if(index===0)yandexState="error";
   }
+  update();
+ }
+ async function loadImpressions(from,to,index){
+  for(let attempt=0;attempt<5;attempt++){
+   let stats;
+   try{stats=(await report(from,to,"impressions")).directStats;}
+   catch{stats={status:"unavailable"};}
+   if(request?.controller!==controller)return;
+   yandexPeriods[index].directStats=stats??{status:"unavailable"};
+   update();
+   if(stats?.status!=="pending"||attempt===4)return;
+   await new Promise(resolve=>setTimeout(resolve,(stats.retrySeconds||10)*1000+1000));
+   if(controller.signal.aborted)return;
+  }
+ }
+ [[start,end],[previousStart,previousEnd]].forEach(([from,to],index)=>{
+  void loadTraffic(from,to,index);
+  void loadImpressions(from,to,index);
  });
 }
 const liveValue=metric=>metric?.status==="ok"&&Number.isFinite(metric.value)?metric.value:null;
@@ -133,7 +151,7 @@ function yandexStatus(m,p){
   approval:"Яндекс ещё не одобрил доступ приложения к API Директа.",
   pending:"Директ готовит отчёт по показам. Кабинет проверяет его готовность.",
   unavailable:"Отчёт по показам временно недоступен.",
- }[report?.directStats?.status];
+ }[report?.directStats?.status] || (!report?.directStats && yandexState!=="error" ? "Загружаем отчёт по показам…" : "");
  const balance=yandexBalance?.status==="ok"&&Number.isFinite(yandexBalance.value)?yandexBalance.value:null;
  return '<section class="panel"><h2>Яндекс Директ и Метрика</h2><p class="muted" role="status">'+message+'</p>'+
   '<div class="grid">'+reading("Визиты сайта",m.siteVisits,p.siteVisits)+reading("Просмотры сайта",m.siteViews,p.siteViews)+
