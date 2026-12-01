@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ArrowLeft, Download, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import "./styles/admin-projects.css";
+import ProjectCalendar from "./ProjectCalendar";
 import ProjectShipment, { normalizeWaybill, ProjectDeliveryStatus } from "./ProjectShipment";
 
 const endpoint = "/api/admin/projects";
@@ -584,6 +585,11 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
       {view === "list" && <button className="fa-outline-button" type="button" disabled={busy} onClick={() => setReload((id) => id + 1)}>Повторить</button>}
     </div>}
     {notice && <p className="project-notice" role="status">{notice}</p>}
+    {view === "list" && <ProjectCalendar projects={projects} busy={busy} onOpen={(project) => {
+      setSelected(project);
+      setError("");
+      setNotice("");
+    }} />}
     {view === "list" && <section className="fa-card project-card projects-list" aria-label="Список проектов">
         <h2>Все проекты</h2>
         {projects.length === 0 && <p className="project-muted">{busy ? "Загрузка…" : "Проектов пока нет."}</p>}
