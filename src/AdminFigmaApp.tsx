@@ -194,7 +194,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
 
   const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["mail","Почта",Mail],["orders","Заказы",ClipboardList],["customers","Клиенты",Users],["projects","Проекты",FolderOpen],["cost","Себестоимость",Calculator],["advertising","Реклама",BarChart3],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
   const newOrders=orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length;
-  const unread=leads.filter(l=>!l.read&&!l.isSpam).length;
+  const unread=leads.filter(l=>!l.read&&!l.isSpam&&!l.convertedCustomerId).length;
   const countFor=(t:AdminTab)=>t==="orders"?orders.length:t==="leads"?unread:t==="products"?products.length:t==="promocodes"?promos.filter(p=>p.active).length:0;
   function go(destination: AdminTab, projectId?: string) {
     if (tab === "projects" && destination !== "projects" && projectsDirty) {
@@ -587,12 +587,12 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
         <LeadComments key={selected.id} lead={selected} token={token}
           onSaved={adminComments=>onUpdated({id:selected.id,adminComments})}/>
         <div className="fa-actions">
-          <button className="fa-primary" onClick={()=>navigator.clipboard?.writeText([selected.phone,selected.email,selected.contact].filter(Boolean).join(" "))}><Copy size={13}/> Скопировать контакт</button>
+          <button className="fa-outline-button" onClick={()=>navigator.clipboard?.writeText([selected.phone,selected.email,selected.contact].filter(Boolean).join(" "))}><Copy size={13}/> Скопировать контакт</button>
           <button className="fa-outline-button" disabled={Boolean(busyId)}
             onClick={()=>void patchLead(selected,{isSpam:!selected.isSpam})}>{selected.isSpam?"Вернуть из спама":"В спам"}</button>
-          {!selected.isSpam && <button className="fa-outline-button" type="button" disabled={Boolean(busyId)}
+          {!selected.isSpam && <button className="fa-primary" type="button" disabled={Boolean(busyId)}
             onClick={()=>selected.convertedCustomerId?onOpenCustomer(selected.convertedCustomerId):void convertLead(selected)}>
-            {selected.convertedCustomerId?"Открыть клиента":"В клиенты"}
+            {selected.convertedCustomerId?"Открыть клиента":"Перенести в клиенты"}
           </button>}
           {selected.isSpam&&<button className="fa-outline-button fa-lead-danger" disabled={Boolean(busyId)} onClick={()=>void removeLead(selected)}>
             <Trash2 size={13}/> Удалить навсегда
