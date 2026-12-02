@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { requireAdmin } from "./auth.js";
 import { crmRequest } from "./crmProjectSync.js";
+import { listLeads, updateLead } from "./leads.js";
 import { listOrders } from "./orders.js";
 
 const field = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -62,6 +63,43 @@ export function createAdminCustomersRouter(dataDir) {
       return customer;
     });
     res.status(201).json(customer);
+  }));
+
+  router.post("/from-lead/:id", route(async (req, res) => {
+    const lead = (await listLeads()).find(item => item.id === req.params.id);
+    if (!lead || lead.isSpam) return res.status(404).json({ error: "Заявка не найдена среди активных." });
+    const email = field(lead.email, 254);
+    const phone = field(lead.phone, 100);
+    const customer = await update(customers => {
+      let target = customers.find(item => item.id === lead.convertedCustomerId || item.leadIds?.includes(lead.id));
+      if (!target && email) {
+        const matches = customers.filter(item => item.email?.toLowerCase() === email.toLowerCase());
+        if (matches.length === 1) target = matches[0];
+      }
+      if (!target) {
+        target = { id: randomUUID(), name: field(lead.company || lead.name || email || phone, 200) || "Клиент из заявки",
+          email, phone, notes: [], orders: [], crmContactId: "" };
+        customers.push(target);
+      }
+      target.leadIds ||= [];
+      if (!target.leadIds.includes(lead.id)) {
+        target.leadIds.push(lead.id);
+        target.email ||= email;
+        target.phone ||= phone;
+        const summary = [
+          "Заявка " + (lead.crmNumber || lead.id) + " · " + lead.status,
+          ...[lead.name, lead.company, lead.contact, lead.inquiryType, lead.volume, lead.budget, lead.idea, lead.comment].filter(Boolean),
+        ].join("\n");
+        target.notes.push({ id: randomUUID(), text: summary, date: lead.createdAt || new Date().toISOString() });
+        for (const comment of lead.adminComments || []) {
+          target.notes.push({ id: randomUUID(), text: comment.text, date: comment.createdAt });
+        }
+      }
+      return target;
+    });
+    const saved = await updateLead(lead.id, { convertedCustomerId: customer.id, read: true });
+    if (!saved) return res.status(409).json({ error: "Заявка больше недоступна." });
+    res.json({ customerId: customer.id });
   }));
 
   router.get("/:id/history", route(async (req, res) => {

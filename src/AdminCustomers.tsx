@@ -9,11 +9,11 @@ type Order = { id: string; crmNumber?: string; crmContactId?: string; customer?:
 type Thread = { id: string; name?: string; handle?: string };
 type Entry = { id: string; timestamp: string; subject: string; body: string; sender?: string };
 
-export default function AdminCustomers({ token, orders, openOrder }: {
-  token: string; orders: Order[]; openOrder: (id: string) => void;
+export default function AdminCustomers({ initialId, token, orders, openOrder }: {
+  initialId: string; token: string; orders: Order[]; openOrder: (id: string) => void;
 }) {
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [id, setId] = useState("");
+  const [id, setId] = useState(initialId);
   const [search, setSearch] = useState("");
   const [newName, setNewName] = useState("");
   const [threads, setThreads] = useState<Thread[] | null>(null);
