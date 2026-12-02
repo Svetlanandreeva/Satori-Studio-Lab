@@ -44,6 +44,7 @@ type Order = {
 };
 
 type Lead = {
+  convertedCustomerId?: string;
   adminComments?: { id: string; text: string; createdAt: string }[];
   id: string; type: "custom" | "business" | "email"; createdAt: string; read?: boolean;
   name?: string; company?: string; phone?: string; email?: string; contact?: string;
@@ -166,6 +167,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [products,setProducts]=useState<Product[]>([]); const [orders,setOrders]=useState<Order[]>([]); const [leads,setLeads]=useState<Lead[]>([]);
   const [gallery,setGallery]=useState<GalleryItem[]>([]); const [hero,setHero]=useState<{type?:string|null;url?:string|null;slides?:HeroSlide[]}>({slides:[]}); const [promos,setPromos]=useState<Promo[]>([]);
   const [loading,setLoading]=useState(true); const [error,setError]=useState(""); const [editing,setEditing]=useState<Product|"new"|null>(null);
+  const [selectedCustomer,setSelectedCustomer]=useState("");
   const [selectedOrder,setSelectedOrder]=useState<string>(""); const [selectedLead,setSelectedLead]=useState<string>("");
   const [portfolioDirty,setPortfolioDirty]=useState(false);
   const [projectsDirty, setProjectsDirty] = useState(false);
@@ -221,13 +223,13 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       {tab==="projects"&&<AdminProjectsPage token={token} leads={leads} orders={orders} onOrderChanged={()=>void refreshProjectOrders()} initialProjectId={initialProjectId} onDirtyChange={setProjectsDirty}/>}
       {tab==="portfolio"&&<PortfolioAdminPage token={token} onDirtyChange={setPortfolioDirty}/>} 
       {tab==="cost" && <AdminCostCalculator/>}
-      {tab==="customers" && <AdminCustomers token={token} orders={orders} openOrder={id=>{
+      {tab==="customers" && <AdminCustomers initialId={selectedCustomer} token={token} orders={orders} openOrder={id=>{
         setOrderSearch(""); setSelectedOrder(id); go("orders");
       }}/>}
       {tab==="mail" && <AdminMailInbox token={token} statuses={LEAD_STATUSES} orders={orders}
         onOpenLead={id=>{setLeadSearch("");setSelectedLead(id);go("leads");void reload()}}
         onOpenOrder={id=>{setOrderSearch("");setSelectedOrder(id);go("orders");void reload()}}/>}
-      {tab==="leads"&&<LeadsPage leads={leads} selectedId={selectedLead} setSelectedId={setSelectedLead} search={leadSearch} setSearch={setLeadSearch} token={token} onChanged={reload} onUpdated={updated=>setLeads(prev=>prev.map(lead=>lead.id===updated.id?{...lead,...updated}:lead))} onDeleted={id=>setLeads(prev=>prev.filter(lead=>lead.id!==id))}/>} 
+      {tab==="leads"&&<LeadsPage leads={leads} selectedId={selectedLead} setSelectedId={setSelectedLead} search={leadSearch} setSearch={setLeadSearch} token={token} onChanged={reload} onUpdated={updated=>setLeads(prev=>prev.map(lead=>lead.id===updated.id?{...lead,...updated}:lead))} onDeleted={id=>setLeads(prev=>prev.filter(lead=>lead.id!==id))} onOpenCustomer={id=>{setSelectedCustomer(id);go("customers")}}/>} 
       {tab==="products"&&<ProductsPage products={products} search={productSearch} setSearch={setProductSearch} category={productCategory} setCategory={setProductCategory} onEdit={setEditing}/>} 
       {tab==="home"&&<HomePage hero={hero} gallery={gallery} token={token} onChanged={reload} onPromos={()=>go("promocodes")}/>} 
       {tab==="promocodes"&&<PromosPage promos={promos} token={token} onChanged={reload}/>} 
@@ -415,24 +417,25 @@ function LeadComments({ lead, token, onSaved }: {
   </section>;
 }
 
-function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChanged,onUpdated,onDeleted}:{
+function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChanged,onUpdated,onDeleted,onOpenCustomer}:{
   leads:Lead[];selectedId:string;setSelectedId:(x:string)=>void;search:string;setSearch:(x:string)=>void;
-  token:string;onChanged:()=>void;onUpdated:(lead:Partial<Lead> & Pick<Lead,"id">)=>void;onDeleted:(id:string)=>void;
+  token:string;onChanged:()=>void;onUpdated:(lead:Partial<Lead> & Pick<Lead,"id">)=>void;onDeleted:(id:string)=>void;onOpenCustomer:(id:string)=>void;
 }){
-  type LeadFilter = "active" | "unread" | "custom" | "business" | "spam";
+  type LeadFilter = "active" | "unread" | "custom" | "business" | "spam" | "converted";
   const [filter,setFilter]=useState<LeadFilter>("active");
   const [statusFilter,setStatusFilter]=useState("");
   const [busyId,setBusyId]=useState("");
   const [actionError,setActionError]=useState("");
   const [saveNotice,setSaveNotice]=useState("");
-  const activeLeads=leads.filter(lead=>!lead.isSpam);
+  const activeLeads=leads.filter(lead=>!lead.isSpam&&!lead.convertedCustomerId);
   const spamLeads=leads.filter(lead=>lead.isSpam);
   const unread=activeLeads.filter(lead=>!lead.read);
   const normalizedQuery=search.trim().toLowerCase();
   const list=leads.filter(lead=>{
     if(filter==="spam"){if(!lead.isSpam)return false;}
+    else if(filter==="converted"){if(!lead.convertedCustomerId||lead.isSpam)return false;}
     else {
-      if(lead.isSpam)return false;
+      if(lead.isSpam||lead.convertedCustomerId)return false;
       if(filter==="unread"&&lead.read)return false;
       if((filter==="custom"||filter==="business")&&lead.type!==filter)return false;
     }
@@ -462,6 +465,22 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
     }catch(err){setActionError(err instanceof Error?err.message:"Ошибка сохранения");}
     finally{setBusyId("");}
   }
+  async function convertLead(lead:Lead){
+    if(busyId)return;
+    setBusyId(lead.id);
+    setActionError("");
+    try {
+      const response=await fetch(`/api/admin/customers/from-lead/${encodeURIComponent(lead.id)}`,{
+        method:"POST",headers:{Authorization:`Bearer ${token}`},
+      });
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result.customerId)throw new Error(result.error||"Не удалось перенести заявку.");
+      onUpdated({id:lead.id,convertedCustomerId:result.customerId,read:true});
+      onOpenCustomer(result.customerId);
+    } catch (reason) {setActionError(reason instanceof Error?reason.message:"Не удалось перенести заявку.");}
+    finally {setBusyId("");}
+  }
+
   async function removeLead(lead:Lead){
     if(busyId||!lead.isSpam)return;
     if(!window.confirm(`Удалить заявку «${lead.company||lead.name||"Без имени"}» навсегда? Восстановить её после удаления нельзя.`))return;
@@ -520,7 +539,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
           {LEAD_STATUSES.map(value=><option key={value}>{value}</option>)}
       </select>
       <div className="fa-chips fa-lead-filters">
-        {([["active","Все"],["unread","Новые"],["custom","На заказ"],["business","Бизнесу"],["spam",`Спам (${spamLeads.length})`]] as [LeadFilter,string][]).map(([id,label])=>
+        {([["active","Все"],["unread","Новые"],["custom","На заказ"],["business","Бизнесу"],["converted","В клиентах"],["spam",`Спам (${spamLeads.length})`]] as [LeadFilter,string][]).map(([id,label])=>
           <button key={id} className={filter===id?"active":""} onClick={()=>{setFilter(id);setSelectedId("");}}>{label}</button>)}
       </div>
     </div>
@@ -571,6 +590,10 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
           <button className="fa-primary" onClick={()=>navigator.clipboard?.writeText([selected.phone,selected.email,selected.contact].filter(Boolean).join(" "))}><Copy size={13}/> Скопировать контакт</button>
           <button className="fa-outline-button" disabled={Boolean(busyId)}
             onClick={()=>void patchLead(selected,{isSpam:!selected.isSpam})}>{selected.isSpam?"Вернуть из спама":"В спам"}</button>
+          {!selected.isSpam && <button className="fa-outline-button" type="button" disabled={Boolean(busyId)}
+            onClick={()=>selected.convertedCustomerId?onOpenCustomer(selected.convertedCustomerId):void convertLead(selected)}>
+            {selected.convertedCustomerId?"Открыть клиента":"В клиенты"}
+          </button>}
           {selected.isSpam&&<button className="fa-outline-button fa-lead-danger" disabled={Boolean(busyId)} onClick={()=>void removeLead(selected)}>
             <Trash2 size={13}/> Удалить навсегда
           </button>}
