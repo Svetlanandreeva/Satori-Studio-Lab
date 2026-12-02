@@ -99,3 +99,61 @@
   flex: 0 0 auto;
   white-space: nowrap;
 }
+
+
+/* Compact unified CRM: preserve the navy/lime visual system. */
+.admin-figma .fa-sidebar { padding: 22px 14px 16px; }
+.admin-figma .fa-sidebar nav { margin-top: 26px; gap: 4px; }
+.admin-figma .fa-sidebar nav button { height: 40px; border-radius: 12px; }
+.admin-figma .fa-sidebar nav button b { min-width: 24px; height: 24px; }
+.admin-figma .fa-work main:not(:has(.fa-advertising-cabinet)) { max-width: 1600px; }
+.admin-figma .fa-page-head { margin-bottom: 14px; align-items: center; }
+.admin-figma .fa-page-head h1 { font-size: clamp(26px, 3vw, 34px); }
+.admin-figma .fa-page-head > .fa-actions { margin-top: 0; }
+.admin-figma .fa-stats { gap: 10px; margin-bottom: 14px; }
+.admin-figma .fa-stats .fa-stat { min-height: 76px; padding: 10px 14px; border-radius: 14px; }
+.admin-figma .fa-stats .fa-stat b { font-size: 25px; margin: 4px 0 2px; }
+.admin-figma .fa-leads-toolbar { gap: 8px; margin: 12px 0; }
+.admin-figma .fa-leads-toolbar :is(.fa-leads-search,.fa-leads-status,.fa-lead-filters button) { min-height: 36px; border-radius: 9px; font-size: 12px; }
+.admin-figma .fa-leads-toolbar .fa-leads-search input { min-height: 34px; font-size: 13px; }
+.admin-figma .fa-leads-toolbar .fa-lead-filters { gap: 5px; }
+.admin-figma .fa-leads-toolbar .fa-lead-filters button { padding-inline: 9px; }
+.admin-figma .fa-leads-split { gap: 12px; align-items: start; }
+.admin-figma .fa-leads-split :is(.fa-lead-inbox,.fa-lead-detail) { border-radius: 14px; min-width: 0; }
+.admin-figma .fa-leads-split .fa-lead-inbox { padding: 10px 8px; }
+.admin-figma .fa-lead-inbox .fa-inbox-head { padding: 3px 8px 10px; }
+.admin-figma .fa-lead-inbox .fa-lead-row { padding: 8px; gap: 8px; border-radius: 8px; border-color: var(--line); }
+.admin-figma .fa-lead-inbox .fa-lead-row:hover { background: #f3f7fc; }
+.admin-figma .fa-lead-inbox .fa-lead-row.selected { background: #e8f1ff; border-color: #b7ccec; }
+.admin-figma .fa-lead-row.unread .fa-lead-open > i { background: #3564ad; }
+.admin-figma .fa-lead-summary { gap: 2px; }
+.admin-figma .fa-lead-summary small, .admin-figma .fa-lead-summary > span { color: var(--muted); }
+.admin-figma .fa-lead-quick-actions { gap: 3px; }
+.admin-figma .fa-leads-split select.fa-lead-status { background: #eef4fa; color: #233d65; border: 1px solid #d5e0ed; border-radius: 7px; min-height: 28px; }
+.admin-figma .fa-lead-quick-actions .fa-lead-spam-btn:not(.fa-lead-restore) { border-color: transparent; color: var(--muted); min-height: 23px; border-radius: 6px; }
+.admin-figma .fa-lead-quick-actions .fa-lead-spam-btn:hover { background: #fce9ed; color: #8e3047; }
+.admin-figma .fa-leads-split .fa-lead-detail { padding: 16px; overflow-wrap: anywhere; }
+.admin-figma .fa-lead-detail h2 { font-size: 19px; line-height: 1.3; }
+.admin-figma .fa-lead-detail .fa-section-label { margin-top: 14px; }
+.admin-figma .fa-lead-detail > .fa-section-label:first-child { margin-top: 0; }
+.admin-figma .fa-lead-detail hr { margin: 12px 0; }
+.admin-figma .fa-lead-detail .fa-idea { padding: 12px; border-radius: 9px; margin-top: 6px; }
+.admin-figma .fa-lead-detail .fa-actions { gap: 7px; margin-top: 14px; }
+.admin-figma .fa-lead-detail .fa-actions :is(.fa-primary,.fa-outline-button) { min-height: 36px; border-radius: 9px; padding-inline: 10px; white-space: normal; }
+@media (min-width: 761px) {
+  .admin-figma .fa-shell { grid-template-columns: 220px minmax(0,1fr); }
+  .admin-figma .fa-sidebar { width: 196px; border-radius: 16px; }
+  .admin-figma .fa-top { height: 52px; border-radius: 14px; padding-inline: 16px; }
+  .admin-figma .fa-work main:not(:has(.fa-advertising-cabinet)) { padding: 20px 20px 36px; }
+}
+@media (min-width: 1101px) {
+  .admin-figma .fa-leads-split:not(.fa-leads-empty) { grid-template-columns: minmax(0,1.12fr) minmax(0,1fr); }
+}
+@media (min-width: 1101px) and (min-height: 760px) {
+  .admin-figma .fa-leads-split :is(.fa-lead-inbox,.fa-lead-detail) { max-height: calc(100dvh - 270px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+}
+@media (max-width: 760px) {
+  .admin-figma .fa-stats .fa-stat { min-width: 120px; }
+  .admin-figma .fa-leads-toolbar .fa-lead-filters { flex-wrap: wrap; }
+  .admin-figma .fa-leads-split .fa-lead-detail { margin-top: 12px; }
+}
