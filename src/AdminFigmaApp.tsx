@@ -9,7 +9,7 @@ import AdminSettings from "./AdminSettings";
 import {
   ArrowLeft, BarChart3, ChevronDown, Copy, ExternalLink, Home, Inbox, LogOut, Menu,
   PackageSearch, Pencil, Plus, Save, Search, Tag, Trash2, Upload, X,
-  ClipboardList, FolderOpen, LayoutDashboard, Settings, Image as ImageIcon, Film, Check,
+  ClipboardList, FolderOpen, LayoutDashboard, Settings, Image as ImageIcon, Film, Check, Mail,
 } from "lucide-react";
 
 const TOKEN_KEY = "satori_admin_token";
@@ -17,7 +17,7 @@ const CATEGORIES = ["Декор", "Лампы", "Украшения"];
 const FULFILLMENT_STATUSES = ["Новый", "В работе", "Собран", "Отправлен клиенту", "Выполнен", "Отменён"];
 const LEAD_STATUSES = ["Новая", "Связаться", "В работе", "Ожидаем ответ", "Завершена", "Отказ"] as const;
 
-type AdminTab = "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
+type AdminTab = "mail" | "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
 type HeroSlide = { type: "image" | "video"; url: string };
 type GalleryItem = { id: string; url: string };
 
@@ -32,6 +32,7 @@ type Product = {
 const fulfillmentLabel = (status: string) => status === "Выполнен" ? "Закрыт (выполнен)" : status;
 
 type Order = {
+  mailAttachments?: { id: string; subject: string; email: string }[];
   adminComments?: { id: string; text: string; createdAt: string }[];
   id: string; createdAt: string; status: string; fulfillmentStatus?: string; trackingCode?: string;
   amount: number; subtotal?: number; discount?: number; promoCode?: string;
@@ -186,7 +187,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   async function saveProduct(data:Partial<Product>, current:Product|"new"){const url=current==="new"?"/api/admin/products":`/api/admin/products/${current.id}`;const res=await fetch(url,{method:current==="new"?"POST":"PUT",headers:auth,body:JSON.stringify(data)});if(authFail(res))return;if(!res.ok)throw new Error("Не удалось сохранить товар");await reload();setEditing(null);}
   async function deleteProduct(p:Product){if(!confirm(`Удалить «${p.name}»?`))return;const res=await fetch(`/api/admin/products/${p.id}`,{method:"DELETE",headers:auth});if(authFail(res))return;await reload();setEditing(null);}
 
-  const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["orders","Заказы",ClipboardList],["projects","Проекты",FolderOpen],["advertising","Реклама",BarChart3],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
+  const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["mail","Почта",Mail],["orders","Заказы",ClipboardList],["projects","Проекты",FolderOpen],["advertising","Реклама",BarChart3],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
   const newOrders=orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length;
   const unread=leads.filter(l=>!l.read&&!l.isSpam).length;
   const countFor=(t:AdminTab)=>t==="orders"?orders.length:t==="leads"?unread:t==="products"?products.length:t==="promocodes"?promos.filter(p=>p.active).length:0;
@@ -216,6 +217,9 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       {tab==="overview"&&<AdminOverview token={token} unread={unread} newOrders={newOrders} go={go} openProject={(id)=>go("projects",id)} openSettings={()=>go("settings")}/>}
       {tab==="projects"&&<AdminProjectsPage token={token} leads={leads} orders={orders} onOrderChanged={()=>void refreshProjectOrders()} initialProjectId={initialProjectId} onDirtyChange={setProjectsDirty}/>}
       {tab==="portfolio"&&<PortfolioAdminPage token={token} onDirtyChange={setPortfolioDirty}/>} 
+      {tab==="mail" && <AdminMailInbox token={token} statuses={LEAD_STATUSES} orders={orders}
+        onOpenLead={id=>{setLeadSearch("");setSelectedLead(id);go("leads");void reload()}}
+        onOpenOrder={id=>{setOrderSearch("");setSelectedOrder(id);go("orders");void reload()}}/>}
       {tab==="leads"&&<LeadsPage leads={leads} selectedId={selectedLead} setSelectedId={setSelectedLead} search={leadSearch} setSearch={setLeadSearch} token={token} onChanged={reload} onUpdated={updated=>setLeads(prev=>prev.map(lead=>lead.id===updated.id?{...lead,...updated}:lead))} onDeleted={id=>setLeads(prev=>prev.filter(lead=>lead.id!==id))}/>} 
       {tab==="products"&&<ProductsPage products={products} search={productSearch} setSearch={setProductSearch} category={productCategory} setCategory={setProductCategory} onEdit={setEditing}/>} 
       {tab==="home"&&<HomePage hero={hero} gallery={gallery} token={token} onChanged={reload} onPromos={()=>go("promocodes")}/>} 
@@ -309,6 +313,27 @@ function OrdersPage({orders,selectedId,setSelectedId,search,setSearch,token,onCh
     }
   }
   return <><div className="fa-page-head"><div><h1>Заказы</h1><p>Оплата, комплектация и отправка заказов.</p></div></div><div className="fa-stats"><Stat label="НОВЫЕ" value={orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length} note="требуют внимания"/><Stat label="ОПЛАЧЕНО" value={paid.length} note="за всё время"/><Stat label="К ОТПРАВКЕ" value={ship} note="статус «Собран»"/><Stat label="ВЫРУЧКА" value={fmtMoney(revenue)} note="оплаченные заказы"/></div><div className="fa-toolbar"><label><Search size={15}/><input placeholder="Поиск по заказу или клиенту" value={search} onChange={e=>setSearch(e.target.value)}/></label></div><div className="fa-split"><section className="fa-card fa-table-card"><div className="fa-table-wrap"><table><thead><tr><th>ЗАКАЗ</th><th>КЛИЕНТ</th><th>ТОВАРЫ</th><th>СУММА</th><th>ОПЛАТА</th><th>ДОСТАВКА</th><th>ДАТА</th></tr></thead><tbody>{filtered.map(o=><tr key={o.id} className={selected?.id===o.id?"selected":""} onClick={()=>{if(!saving)setSelectedId(o.id)}}><td><b>#{o.id.slice(0,8)}</b></td><td>{o.customer?.name||"—"}</td><td>{o.items?.map(i=>`${i.name} ×${i.qty}`).join(", ")||"—"}</td><td><b>{fmtMoney(o.amount)}</b></td><td><Badge tone={o.status==="paid"?"green":o.status==="canceled"?"red":"neutral"}>{o.status==="paid"?"Оплачен":o.status==="canceled"?"Отменён":"Ожидает"}</Badge></td><td><Badge tone={(o.fulfillmentStatus||"Новый")==="Отправлен"?"green":(o.fulfillmentStatus||"")==="Собран"?"sand":"neutral"}>{fulfillmentLabel(o.fulfillmentStatus||"Новый")}</Badge></td><td>{fmtDate(o.createdAt)}</td></tr>)}</tbody></table></div></section>{selected&&<aside className="fa-card fa-detail"><div className="fa-detail-title"><h2>Заказ #{selected.id.slice(0,8)}</h2><Badge tone={selected.status==="paid"?"green":"neutral"}>{selected.status==="paid"?"Оплачен":"Ожидает"}</Badge></div><p>{fmtDate(selected.createdAt)}</p><hr/><div className="fa-section-label">КЛИЕНТ</div><h3>{selected.customer?.name||"—"}</h3><p>{[selected.customer?.phone,selected.customer?.contactMethod,selected.customer?.contactHandle].filter(Boolean).join(" · ")}</p><div className="fa-section-label">ДОСТАВКА</div><h3>{selected.customer?.delivery||"—"}</h3><p>{[selected.customer?.address,selected.customer?.apartment,selected.customer?.postalCode].filter(Boolean).join(", ")}</p><div className="fa-section-label">СОСТАВ ЗАКАЗА</div>{selected.items?.map((i,n)=><div className="fa-order-item" key={n}>{i.img&&<img src={i.img}/>}<div><b>{i.name}</b><span>{i.qty} × {fmtMoney(i.price||0)}</span></div><b>{fmtMoney((i.price||0)*i.qty)}</b></div>)}<label className="fa-field-label">СТАТУС ИСПОЛНЕНИЯ<select value={status} onChange={e=>setStatus(e.target.value)}>{FULFILLMENT_STATUSES.map(s=><option key={s} value={s}>{fulfillmentLabel(s)}</option>)}</select></label><label className="fa-field-label">ТРЕК-НОМЕР<input value={track} onChange={e=>setTrack(e.target.value)} placeholder="Будет доступен после отправки"/></label><div className="fa-section-label">ВНУТРЕННИЕ КОММЕНТАРИИ</div>
+  {selected.mailAttachments?.length ? <section>
+  <h4>Прикреплённые письма</h4>
+  <ul>{selected.mailAttachments.map(letter => <li key={letter.id}>
+    <button type="button" className="fa-outline-button" onClick={async () => {
+      try {
+        const response = await fetch(`/api/admin/mail/order/${encodeURIComponent(selected.id)}/${letter.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error();
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "letter.eml";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        window.alert("Не удалось скачать письмо.");
+      }
+    }}>{letter.subject} · {letter.email} · Скачать EML</button>
+  </li>)}</ul>
+</section> : null}
   {selected.adminComments?.length ? <ul aria-label="История комментариев" style={{ listStyle: "none", padding: 0 }}>
     {selected.adminComments.map(item => <li key={item.id} style={{ marginBottom: 10 }}>
       <small>{fmtDate(item.createdAt)}</small>
@@ -390,7 +415,6 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
   type LeadFilter = "active" | "unread" | "custom" | "business" | "spam";
   const [filter,setFilter]=useState<LeadFilter>("active");
   const [statusFilter,setStatusFilter]=useState("");
-  const [showMail,setShowMail]=useState(false);
   const [busyId,setBusyId]=useState("");
   const [actionError,setActionError]=useState("");
   const [saveNotice,setSaveNotice]=useState("");
@@ -473,18 +497,9 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
     <div className="fa-page-head">
       <div><h1>Заявки</h1><p>Быстрая обработка обращений. Статусы сохраняются, спам убирается из входящих одним нажатием.</p></div>
       <div className="fa-actions">
-        <button className="fa-outline-button" type="button" aria-expanded={showMail} onClick={()=>setShowMail(value=>!value)}>Почта</button>
         <button className="fa-outline-button" onClick={()=>void readAll()} disabled={Boolean(busyId)}>Прочитать все</button>
       </div>
     </div>
-    {showMail && <AdminMailInbox token={token} statuses={LEAD_STATUSES} onOpenLead={id=>{
-      setFilter("active");
-      setStatusFilter("");
-      setSearch("");
-      setSelectedId(id);
-      setShowMail(false);
-      onChanged();
-    }} />}
     <div className="fa-stats">
       <Stat label="НОВЫЕ" value={unread.length} note="непрочитанных"/>
       <Stat label="АКТИВНЫЕ" value={activeLeads.filter(lead=>!["Завершена","Отказ"].includes(lead.status||"Новая")).length} note="без спама"/>
