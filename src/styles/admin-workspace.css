@@ -387,3 +387,67 @@
   .admin-figma .fa-crm-status { min-height: 22px; padding-inline: 7px; font-size: 11px; }
   .admin-figma .fa-crm-row-open { width: auto; min-height: 40px; padding-inline: 8px; white-space: nowrap; }
 }
+
+
+/* Shared admin layout: sidebar occupies its own grid track, never overlays content. */
+@media (min-width: 761px) {
+  .admin-figma > .fa-shell {
+    --fa-sidebar-track: 244px;
+    --fa-shell-gap: 16px;
+    display: grid;
+    grid-template-columns: var(--fa-sidebar-track) minmax(0, 1fr);
+    gap: var(--fa-shell-gap);
+    padding: 12px 12px 0;
+    align-items: start;
+  }
+  .admin-figma > .fa-shell > .fa-sidebar {
+    position: sticky;
+    inset: auto;
+    top: 12px;
+    grid-column: 1;
+    grid-row: 1;
+    width: 100%;
+    height: calc(100dvh - 24px);
+    min-width: 0;
+    margin: 0;
+    align-self: start;
+    overflow-y: auto;
+    border-radius: 20px;
+  }
+  .admin-figma > .fa-shell > .fa-work {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  .admin-figma > .fa-shell > .fa-work > .fa-top {
+    margin: 0;
+    height: 60px;
+  }
+  .admin-figma > .fa-shell > .fa-work > main {
+    width: 100%;
+    min-width: 0;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 24px 12px 40px;
+  }
+  .admin-figma > .fa-shell > .fa-work:has(.fa-advertising-cabinet) > main {
+    padding: 0;
+  }
+}
+.admin-figma .fa-sidebar .fa-side-extra .fa-extra-edit:not([aria-current="true"]) { color: #d7e4ff; }
+.admin-figma .fa-sidebar .fa-side-extra .fa-extra-edit:hover { background: #2a3e65; }
+.admin-figma .projects-workspace { display: grid; gap: 16px; min-width: 0; }
+.admin-figma .projects-workspace > .fa-page-head { margin: 0; flex-wrap: wrap; align-items: center; gap: 12px; }
+.admin-figma .projects-workspace .fa-page-head > div { min-width: 0; }
+.admin-figma .projects-workspace .fa-page-head h1 { font-size: clamp(26px, 3vw, 36px); }
+.admin-figma .projects-workspace .project-summary { gap: 16px; }
+.admin-figma .projects-workspace .project-metrics { gap: 12px; }
+.admin-figma .projects-workspace .project-summary-grid { gap: 16px; }
+@media (min-width: 761px) and (max-width: 1050px) {
+  .admin-figma > .fa-shell { --fa-sidebar-track: 200px; --fa-shell-gap: 12px; }
+  .admin-figma > .fa-shell > .fa-sidebar { padding-inline: 12px; }
+  .admin-figma .projects-workspace .project-summary-grid { grid-template-columns: minmax(0, 1fr); }
+}
