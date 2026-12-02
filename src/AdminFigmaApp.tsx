@@ -4,6 +4,7 @@ import PortfolioAdminPage from "./PortfolioAdminPage";
 import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
 import AdminMailInbox from "./AdminMailInbox";
+import "./AdminLeadsToolbar.css";
 import AdminAdvertisingCabinet from "./AdminAdvertisingCabinet";
 import AdminSettings from "./AdminSettings";
 import {
@@ -506,14 +507,12 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
       <Stat label="В РАБОТЕ" value={activeLeads.filter(lead=>lead.status==="В работе").length} note="текущие проекты"/>
       <Stat label="СПАМ" value={spamLeads.length} note="убраны из входящих"/>
     </div>
-    <div className="fa-toolbar">
-      <label><Search size={15}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Имя, контакт или номер"/></label>
-      <label className="fa-field-label">Статус
-        <select value={statusFilter} onChange={event=>{setStatusFilter(event.target.value);setSelectedId("");}}>
+    <div className="fa-leads-toolbar" role="group" aria-label="Фильтры заявок">
+      <label className="fa-leads-search"><Search size={15} aria-hidden="true"/><input aria-label="Поиск заявок" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Имя, контакт или номер"/></label>
+      <select className="fa-leads-status" aria-label="Статус заявки" value={statusFilter} onChange={event=>{setStatusFilter(event.target.value);setSelectedId("");}}>
           <option value="">Все статусы</option>
           {LEAD_STATUSES.map(value=><option key={value}>{value}</option>)}
-        </select>
-      </label>
+      </select>
       <div className="fa-chips fa-lead-filters">
         {([["active","Все"],["unread","Новые"],["custom","На заказ"],["business","Бизнесу"],["spam",`Спам (${spamLeads.length})`]] as [LeadFilter,string][]).map(([id,label])=>
           <button key={id} className={filter===id?"active":""} onClick={()=>{setFilter(id);setSelectedId("");}}>{label}</button>)}
@@ -521,7 +520,7 @@ function LeadsPage({leads,selectedId,setSelectedId,search,setSearch,token,onChan
     </div>
     {actionError&&<div className="fa-error fa-lead-action-error" role="alert">{actionError}</div>}
     {saveNotice&&<p role="status">{saveNotice}</p>}
-    <div className="fa-leads-split">
+    <div className={`fa-leads-split${list.length === 0 ? " fa-leads-empty" : ""}`}>
       <section className="fa-card fa-inbox fa-lead-inbox">
         <div className="fa-inbox-head"><span>{filter==="spam"?"СПАМ":"ВХОДЯЩИЕ"}</span><b>{filter==="spam"?`${spamLeads.length} в папке`:`${unread.length} новых`}</b></div>
         {list.length===0&&<p className="fa-lead-empty">{filter==="spam"?"В папке «Спам» пока нет обращений.":"В этом разделе пока нет заявок."}</p>}
