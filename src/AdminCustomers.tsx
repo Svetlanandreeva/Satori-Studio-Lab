@@ -103,7 +103,7 @@ export default function AdminCustomers({ token, orders, openOrder }: {
           </div>
         )}
       </section>
-      {customer && <section key={customer.id} className="fa-card fa-detail">
+      {customer && <section key={customer.id} className="fa-card fa-detail fa-customer-detail">
         <h2>{customer.name}</h2>
         <form onSubmit={event => {
           event.preventDefault();
