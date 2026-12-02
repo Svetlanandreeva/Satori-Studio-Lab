@@ -88,3 +88,9 @@
     width: 100%;
   }
 }
+
+.admin-figma .fa-customer-detail > h3 {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #cbd9e7;
+}
