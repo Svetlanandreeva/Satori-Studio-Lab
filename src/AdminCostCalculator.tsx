@@ -1,4 +1,5 @@
 import { useState } from "react";
+import "./AdminCostCalculator.css";
 
 type Product = { sku: string; name: string; price: string };
 type Row = Product & { id: string; quantity: string };
@@ -63,7 +64,7 @@ export default function AdminCostCalculator() {
   const units = number(draft.units);
   const matches = query.trim() ? draft.catalog.filter(product => `${product.sku} ${product.name}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 12) : [];
 
-  return <>
+  return <div className="fa-manager-cost">
     <div className="fa-page-head"><div><h1>Себестоимость</h1><p>Расчёт затрат на изделие или партию.</p></div></div>
     {error && <p className="fa-error" role="alert">{error}</p>}
     <section className="fa-card" style={{ padding: 18, marginBottom: 16 }}>
@@ -110,5 +111,5 @@ export default function AdminCostCalculator() {
       <p>Себестоимость партии: <strong>{money(total)}</strong></p>
       <p>На одно изделие: <strong>{Number.isInteger(units) && units > 0 ? money(total / units) : "Укажите количество изделий"}</strong></p>
     </section>
-  </>;
+  </div>;
 }
