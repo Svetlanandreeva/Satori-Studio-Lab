@@ -6,9 +6,11 @@ import path from "node:path";
 import { requireAdmin } from "./auth.js";
 import { createLead, listLeads } from "./leads.js";
 
+import { saveOrderMail, getOrderMail, resolveProjectOrder } from "./orders.js";
+
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-async function readInbox(credentials) {
+async function readInbox(credentials, selectedId) {
   const client = new ImapFlow({
     host: "imap.yandex.ru",
     port: 993,
@@ -28,18 +30,30 @@ async function readInbox(credentials) {
       if (!exists) return [];
       const messages = [];
       const range = `${Math.max(1, exists - 29)}:${exists}`;
-      for await (const { uid, envelope } of client.fetch(range, { uid: true, envelope: true })) {
+      for await (const { uid, envelope, size } of client.fetch(range, { uid: true, envelope: true, size: Boolean(selectedId) })) {
         const sender = envelope?.from?.[0];
         if (!emailPattern.test(sender?.address || "")) continue;
+        const id = createHash("sha256").update(`${credentials.email}:${uidValidity}:${uid}`).digest("hex");
+        if (selectedId && id !== selectedId) continue;
         messages.push({
-          id: createHash("sha256").update(`${credentials.email}:${uidValidity}:${uid}`).digest("hex"),
+          id,
           email: sender.address,
           name: (sender.name || "").slice(0, 200),
           subject: (envelope.subject || "Без темы").slice(0, 500),
           date: envelope.date?.toISOString() ?? null,
+          ...(selectedId && { uid, size }),
         });
       }
-      return messages.reverse();
+      if (!selectedId) return messages.reverse();
+      const message = messages[0];
+      if (!message) return null;
+      const limit = 10 * 1024 * 1024;
+      if (!Number.isFinite(message.size) || message.size > limit) return { tooLarge: true };
+      const raw = await client.fetchOne(String(message.uid), { source: true }, { uid: true });
+      if (!raw?.source) return null;
+      if (raw.source.length > limit) return { tooLarge: true };
+      const { uid, size, ...metadata } = message;
+      return { ...metadata, source: raw.source.toString("base64") };
     } finally {
       lock.release();
     }
@@ -125,6 +139,38 @@ export function createAdminMailRouter(dataDir, statuses) {
       return res.json(lead);
     } catch {
       return res.status(500).json({ error: "Не удалось сохранить заявку." });
+    }
+  });
+
+  router.post("/order", async (req, res) => {
+    const { mailId, orderId } = req.body ?? {};
+    if (typeof mailId !== "string" || !/^[a-f0-9]{64}$/.test(mailId) ||
+        (orderId !== undefined && (typeof orderId !== "string" || !orderId || orderId.length > 200))) {
+      return res.status(400).json({ error: "Выберите письмо и заказ." });
+    }
+    try {
+      const credentials = await config();
+      if (!credentials) return res.status(409).json({ error: "Подключите Яндекс Почту." });
+      const message = await readInbox(credentials, mailId);
+      if (!message) return res.status(404).json({ error: "Письмо не найдено. Обновите входящие." });
+      if (message.tooLarge) return res.status(413).json({ error: "Для прикрепления размер письма должен быть не больше 10 МБ." });
+      if (orderId && !await resolveProjectOrder(orderId)) return res.status(404).json({ error: "Заказ не найден." });
+      const order = await saveOrderMail(message, orderId);
+      if (!order) return res.status(404).json({ error: "Заказ не найден." });
+      return res.json(order);
+    } catch {
+      return res.status(502).json({ error: "Не удалось прикрепить письмо к заказу." });
+    }
+  });
+
+  router.get("/order/:orderId/:mailId", async (req, res, next) => {
+    try {
+      const message = await getOrderMail(req.params.orderId, req.params.mailId);
+      if (!message) return res.sendStatus(404);
+      res.set("X-Content-Type-Options", "nosniff");
+      return res.attachment("letter.eml").type("message/rfc822").send(Buffer.from(message.source, "base64"));
+    } catch (error) {
+      return next(error);
     }
   });
 
