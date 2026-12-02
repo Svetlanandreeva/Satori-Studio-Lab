@@ -13,14 +13,17 @@ type Message = {
 };
 type Inbox = { connected: boolean; email?: string; messages: Message[] };
 
-export default function AdminMailInbox({ token, statuses, onOpenLead }: {
+export default function AdminMailInbox({ token, statuses, orders, onOpenLead, onOpenOrder }: {
   token: string;
   statuses: readonly string[];
+  orders: { id: string; customer?: { name?: string; email?: string } }[];
+  onOpenOrder: (id: string) => void;
   onOpenLead: (id: string) => void;
 }) {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [status, setStatus] = useState(statuses[0]);
+  const [orderId, setOrderId] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -88,6 +91,24 @@ export default function AdminMailInbox({ token, statuses, onOpenLead }: {
     } finally { setBusy(false); }
   }
 
+  async function saveOrder(targetOrderId?: string) {
+    if (!selected || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/mail/order", {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ mailId: selected.id, orderId: targetOrderId }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Не удалось сохранить письмо.");
+      onOpenOrder(result.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось сохранить письмо.");
+    } finally { setBusy(false); }
+  }
+
   const showConnection = editing || inbox?.connected === false;
   return <section className="fa-card" style={{ padding: 18, marginBottom: 16 }} aria-labelledby="admin-mail-title">
     <header className="fa-page-head">
@@ -115,6 +136,7 @@ export default function AdminMailInbox({ token, statuses, onOpenLead }: {
           {inbox.messages.map(message => <div key={message.id} className={`fa-lead-row ${selected?.id === message.id ? "selected" : ""}`}>
             <button type="button" className="fa-lead-open" disabled={busy} onClick={() => {
               setSelectedId(message.id);
+              setOrderId("");
               setStatus(statuses[0]);
             }}>
               <span className="fa-lead-summary">
@@ -128,6 +150,18 @@ export default function AdminMailInbox({ token, statuses, onOpenLead }: {
         {selected && <div className="fa-detail">
           <h3>{selected.subject}</h3>
           <p>{selected.name && `${selected.name} · `}{selected.email}</p>
+          <label className="fa-field-label">Заказ для прикрепления письма
+            <select value={orderId} disabled={busy} onChange={event => setOrderId(event.target.value)}>
+              <option value="">Выберите заказ</option>
+              {orders.map(order => <option key={order.id} value={order.id}>
+                {order.customer?.name || order.customer?.email || "Заказ"} · {order.id}
+              </option>)}
+            </select>
+          </label>
+          <div className="fa-actions">
+            <button type="button" className="fa-outline-button" disabled={busy || !orderId} onClick={() => void saveOrder(orderId)}>Прикрепить к заказу</button>
+            <button type="button" className="fa-primary" disabled={busy} onClick={() => void saveOrder()}>Создать заказ из письма</button>
+          </div>
           {selected.lead ? <button className="fa-primary" type="button" onClick={() => onOpenLead(selected.lead!.id)}>Открыть заявку</button> : <>
             <label className="fa-field-label">Статус заявки
               <select value={status} disabled={busy} onChange={event => setStatus(event.target.value)}>
