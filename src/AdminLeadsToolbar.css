@@ -3,7 +3,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin: 24px 0 16px;
+  margin: 20px 0 16px;
 }
 
 .admin-figma .fa-leads-search,
@@ -13,7 +13,7 @@
   box-sizing: border-box;
   background: #fff;
   border: 1px solid #cbd9e7;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 .admin-figma .fa-leads-search {
@@ -44,7 +44,12 @@
   flex: 0 1 190px;
   width: 190px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 34px 0 12px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23364963' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+  background-size: 16px;
   color: inherit;
   font: inherit;
 }
@@ -60,6 +65,16 @@
   flex-wrap: wrap;
   min-width: 0;
   gap: 8px;
+}
+
+.admin-figma .fa-leads-toolbar .fa-lead-filters button {
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
+.admin-figma .fa-leads-empty .fa-lead-empty {
+  margin: 0;
+  padding: 18px 12px;
 }
 
 .admin-figma .fa-leads-empty {
