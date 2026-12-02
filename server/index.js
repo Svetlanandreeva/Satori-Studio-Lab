@@ -13,6 +13,7 @@ import { login, requireAdmin } from "./auth.js";
 import { sendVkMessage } from "./vk.js";
 import { listGallery, addGalleryPhoto, removeGalleryPhoto } from "./gallery.js";
 import { listPromoCodes, getPromoCode, createPromoCode, updatePromoCode, deletePromoCode, isPromoUsable, computeDiscount } from "./promocodes.js";
+import { createAdminCustomersRouter } from "./adminCustomers.js";
 import { createAdminMailRouter } from "./adminMail.js";
 import { createLead, listLeads, updateLead, deleteLeadIfSpam, markAllLeadsRead, syncLeadToCrmV2 } from "./leads.js";
 import { getHero, setHero } from "./hero.js";
@@ -286,6 +287,7 @@ app.get("/api/admin/leads", requireAdmin, async (req, res) => {
 const LEAD_WORKFLOW_STATUSES = new Set([
   "Новая", "Связаться", "В работе", "Ожидаем ответ", "Завершена", "Отказ",
 ]);
+app.use("/api/admin/customers", createAdminCustomersRouter(path.join(__dirname, "data")));
 app.use("/api/admin/mail", createAdminMailRouter(path.join(__dirname, "data"), LEAD_WORKFLOW_STATUSES));
 
 app.patch("/api/admin/leads/:id", requireAdmin, async (req, res) => {

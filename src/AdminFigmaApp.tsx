@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import PortfolioAdminPage from "./PortfolioAdminPage";
 import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
+import AdminCustomers from "./AdminCustomers";
 import AdminMailInbox from "./AdminMailInbox";
 import "./AdminLeadsToolbar.css";
 import AdminAdvertisingCabinet from "./AdminAdvertisingCabinet";
@@ -10,7 +11,7 @@ import AdminSettings from "./AdminSettings";
 import {
   ArrowLeft, BarChart3, ChevronDown, Copy, ExternalLink, Home, Inbox, LogOut, Menu,
   PackageSearch, Pencil, Plus, Save, Search, Tag, Trash2, Upload, X,
-  ClipboardList, FolderOpen, LayoutDashboard, Settings, Image as ImageIcon, Film, Check, Mail,
+  ClipboardList, FolderOpen, LayoutDashboard, Settings, Image as ImageIcon, Film, Check, Mail, Users,
 } from "lucide-react";
 
 const TOKEN_KEY = "satori_admin_token";
@@ -18,7 +19,7 @@ const CATEGORIES = ["Декор", "Лампы", "Украшения"];
 const FULFILLMENT_STATUSES = ["Новый", "В работе", "Собран", "Отправлен клиенту", "Выполнен", "Отменён"];
 const LEAD_STATUSES = ["Новая", "Связаться", "В работе", "Ожидаем ответ", "Завершена", "Отказ"] as const;
 
-type AdminTab = "mail" | "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
+type AdminTab = "customers" | "mail" | "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
 type HeroSlide = { type: "image" | "video"; url: string };
 type GalleryItem = { id: string; url: string };
 
@@ -188,7 +189,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   async function saveProduct(data:Partial<Product>, current:Product|"new"){const url=current==="new"?"/api/admin/products":`/api/admin/products/${current.id}`;const res=await fetch(url,{method:current==="new"?"POST":"PUT",headers:auth,body:JSON.stringify(data)});if(authFail(res))return;if(!res.ok)throw new Error("Не удалось сохранить товар");await reload();setEditing(null);}
   async function deleteProduct(p:Product){if(!confirm(`Удалить «${p.name}»?`))return;const res=await fetch(`/api/admin/products/${p.id}`,{method:"DELETE",headers:auth});if(authFail(res))return;await reload();setEditing(null);}
 
-  const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["mail","Почта",Mail],["orders","Заказы",ClipboardList],["projects","Проекты",FolderOpen],["advertising","Реклама",BarChart3],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
+  const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["mail","Почта",Mail],["orders","Заказы",ClipboardList],["customers","Клиенты",Users],["projects","Проекты",FolderOpen],["advertising","Реклама",BarChart3],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
   const newOrders=orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length;
   const unread=leads.filter(l=>!l.read&&!l.isSpam).length;
   const countFor=(t:AdminTab)=>t==="orders"?orders.length:t==="leads"?unread:t==="products"?products.length:t==="promocodes"?promos.filter(p=>p.active).length:0;
@@ -218,6 +219,9 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       {tab==="overview"&&<AdminOverview token={token} unread={unread} newOrders={newOrders} go={go} openProject={(id)=>go("projects",id)} openSettings={()=>go("settings")}/>}
       {tab==="projects"&&<AdminProjectsPage token={token} leads={leads} orders={orders} onOrderChanged={()=>void refreshProjectOrders()} initialProjectId={initialProjectId} onDirtyChange={setProjectsDirty}/>}
       {tab==="portfolio"&&<PortfolioAdminPage token={token} onDirtyChange={setPortfolioDirty}/>} 
+      {tab==="customers" && <AdminCustomers token={token} orders={orders} openOrder={id=>{
+        setOrderSearch(""); setSelectedOrder(id); go("orders");
+      }}/>}
       {tab==="mail" && <AdminMailInbox token={token} statuses={LEAD_STATUSES} orders={orders}
         onOpenLead={id=>{setLeadSearch("");setSelectedLead(id);go("leads");void reload()}}
         onOpenOrder={id=>{setOrderSearch("");setSelectedOrder(id);go("orders");void reload()}}/>}
