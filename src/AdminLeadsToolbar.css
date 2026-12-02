@@ -1,0 +1,75 @@
+.admin-figma .fa-leads-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0 16px;
+}
+
+.admin-figma .fa-leads-search,
+.admin-figma .fa-leads-status {
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  background: #fff;
+  border: 1px solid #cbd9e7;
+  border-radius: 14px;
+}
+
+.admin-figma .fa-leads-search {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 9px;
+  padding-inline: 12px;
+}
+
+.admin-figma .fa-leads-search svg {
+  flex-shrink: 0;
+}
+
+.admin-figma .fa-leads-toolbar .fa-leads-search input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+}
+
+.admin-figma .fa-leads-toolbar select.fa-leads-status {
+  flex: 0 1 190px;
+  width: 190px;
+  margin: 0;
+  padding: 0 12px;
+  color: inherit;
+  font: inherit;
+}
+
+.admin-figma .fa-leads-search:focus-within,
+.admin-figma .fa-leads-status:focus-visible {
+  outline: 2px solid #365ca0;
+  outline-offset: 2px;
+}
+
+.admin-figma .fa-leads-toolbar .fa-lead-filters {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 8px;
+}
+
+.admin-figma .fa-leads-empty {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 600px) {
+  .admin-figma .fa-leads-search,
+  .admin-figma .fa-leads-toolbar select.fa-leads-status {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
