@@ -51,8 +51,9 @@ function fallbackCrmStatus(order) {
 
 async function enrichOrders(orders) {
   const stages = await readCrmStages();
-  return orders.map((order) => ({
+  return orders.map(({ mailAttachments, ...order }) => ({
     ...order,
+    ...(mailAttachments && { mailAttachments: mailAttachments.map(({ source, ...metadata }) => metadata) }),
     fulfillmentStatus: normalizeFulfillmentStatus(order.fulfillmentStatus),
     crmNumber: order.crmNumber || crmNumber(order.id),
     crmStatus: order.crmSyncState === "local" ? fallbackCrmStatus(order) : stages[order.id] || order.crmStatus || fallbackCrmStatus(order),
@@ -63,7 +64,7 @@ async function enrichOrders(orders) {
 async function syncOrderToCrmV2(order) {
   if (order.projectId || order.source === "crm" || order.source === "project") return;
   try {
-    const { adminComments, ...crmOrder } = order;
+    const { adminComments, mailAttachments, ...crmOrder } = order;
     const response = await fetch(`${CRM_V2_INTERNAL_URL}/api/integrations/store-orders`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -367,4 +368,35 @@ export async function syncProjectOrder(project, options = {}) {
     }
     await saveOrders(orders);
   });
+}
+
+export async function saveOrderMail(message, orderId) {
+  return withWriteLock(async () => {
+    const orders = await readOrders();
+    let order = orderId
+      ? orders.find(item => item.id === orderId)
+      : orders.find(item => item.source === "email" && item.originMailId === message.id);
+    if (!order && orderId) return null;
+    if (!order) {
+      order = {
+        id: randomUUID(), source: "email", originMailId: message.id, createdAt: new Date().toISOString(),
+        customer: { name: message.name || message.email, email: message.email },
+        items: [{ name: message.subject, qty: 1, price: 0 }],
+        amount: 0, subtotal: 0, discount: 0,
+        status: "pending_payment", fulfillmentStatus: "Новый",
+      };
+      orders.unshift(order);
+    }
+    const { source, ...metadata } = message;
+    if (!(order.mailAttachments || []).some(item => item.id === message.id)) {
+      order.mailAttachments = [...(order.mailAttachments || []), { ...metadata, source }];
+      await saveOrders(orders);
+    }
+    return { id: order.id };
+  });
+}
+
+export async function getOrderMail(orderId, mailId) {
+  const orders = await readOrders();
+  return orders.find(order => order.id === orderId)?.mailAttachments?.find(item => item.id === mailId);
 }

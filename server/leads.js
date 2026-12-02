@@ -110,6 +110,11 @@ export async function listLeads() {
 export async function createLead(data, { initialStatus = "Новая", mailId } = {}) {
   return withWriteLock(async () => {
     const leads = await readLeads();
+    if (data.type === "email" && data.autoImported) {
+      const sender = data.email.trim().toLowerCase();
+      const existing = leads.find(lead => typeof lead.email === "string" && lead.email.trim().toLowerCase() === sender);
+      if (existing) return existing;
+    }
     if (mailId) {
       const existing = leads.find(lead => lead.mailId === mailId);
       if (existing) return existing;
