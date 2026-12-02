@@ -10,7 +10,7 @@ import { saveOrderMail, getOrderMail, resolveProjectOrder } from "./orders.js";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-async function readInbox(credentials, selectedId) {
+async function withInbox(credentials, read) {
   const client = new ImapFlow({
     host: "imap.yandex.ru",
     port: 993,
@@ -26,34 +26,7 @@ async function readInbox(credentials, selectedId) {
     await client.connect();
     const lock = await client.getMailboxLock("INBOX", { readOnly: true });
     try {
-      const { exists, uidValidity } = client.mailbox;
-      if (!exists) return [];
-      const messages = [];
-      const range = `${Math.max(1, exists - 29)}:${exists}`;
-      for await (const { uid, envelope, size } of client.fetch(range, { uid: true, envelope: true, size: Boolean(selectedId) })) {
-        const sender = envelope?.from?.[0];
-        if (!emailPattern.test(sender?.address || "")) continue;
-        const id = createHash("sha256").update(`${credentials.email}:${uidValidity}:${uid}`).digest("hex");
-        if (selectedId && id !== selectedId) continue;
-        messages.push({
-          id,
-          email: sender.address,
-          name: (sender.name || "").slice(0, 200),
-          subject: (envelope.subject || "Без темы").slice(0, 500),
-          date: envelope.date?.toISOString() ?? null,
-          ...(selectedId && { uid, size }),
-        });
-      }
-      if (!selectedId) return messages.reverse();
-      const message = messages[0];
-      if (!message) return null;
-      const limit = 10 * 1024 * 1024;
-      if (!Number.isFinite(message.size) || message.size > limit) return { tooLarge: true };
-      const raw = await client.fetchOne(String(message.uid), { source: true }, { uid: true });
-      if (!raw?.source) return null;
-      if (raw.source.length > limit) return { tooLarge: true };
-      const { uid, size, ...metadata } = message;
-      return { ...metadata, source: raw.source.toString("base64") };
+      return await read(client);
     } finally {
       lock.release();
     }
@@ -61,6 +34,43 @@ async function readInbox(credentials, selectedId) {
     clearTimeout(timer);
     client.close();
   }
+}
+
+function mailId(email, uidValidity, uid) {
+  return createHash("sha256").update(`${email}:${uidValidity}:${uid}`).digest("hex");
+}
+
+async function readInbox(credentials, selectedId) {
+  return withInbox(credentials, async client => {
+    const { exists, uidValidity } = client.mailbox;
+    if (!exists) return [];
+    const messages = [];
+    const range = `${Math.max(1, exists - 29)}:${exists}`;
+    for await (const { uid, envelope, size } of client.fetch(range, { uid: true, envelope: true, size: Boolean(selectedId) })) {
+      const sender = envelope?.from?.[0];
+      if (!emailPattern.test(sender?.address || "")) continue;
+      const id = mailId(credentials.email, uidValidity, uid);
+      if (selectedId && id !== selectedId) continue;
+      messages.push({
+        id,
+        email: sender.address,
+        name: (sender.name || "").slice(0, 200),
+        subject: (envelope.subject || "Без темы").slice(0, 500),
+        date: envelope.date?.toISOString() ?? null,
+        ...(selectedId && { uid, size }),
+      });
+    }
+    if (!selectedId) return messages.reverse();
+    const message = messages[0];
+    if (!message) return null;
+    const limit = 10 * 1024 * 1024;
+    if (!Number.isFinite(message.size) || message.size > limit) return { tooLarge: true };
+    const raw = await client.fetchOne(String(message.uid), { source: true }, { uid: true });
+    if (!raw?.source) return null;
+    if (raw.source.length > limit) return { tooLarge: true };
+    const { uid, size, ...metadata } = message;
+    return { ...metadata, source: raw.source.toString("base64") };
+  });
 }
 
 export function createAdminMailRouter(dataDir, statuses) {
@@ -78,6 +88,64 @@ export function createAdminMailRouter(dataDir, statuses) {
       throw error;
     }
   }
+
+  let importing = false;
+  async function importNewMail() {
+    if (importing) return;
+    importing = true;
+    try {
+      const credentials = await config();
+      if (!credentials) return;
+      const mailboxKey = createHash("sha256").update(credentials.email).digest("hex");
+      const cursorPath = path.join(dataDir, `mail-leads-${mailboxKey}.json`);
+      const cursor = await readFile(cursorPath, "utf8").then(JSON.parse).catch(error => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      const result = await withInbox(credentials, async client => {
+        const { uidNext, uidValidity } = client.mailbox;
+        const latest = Number(uidNext) - 1;
+        if (!Number.isSafeInteger(latest) || latest < 0 || !uidValidity) return null;
+        const validity = String(uidValidity);
+        if (!cursor || cursor.validity !== validity) return { validity, lastUid: latest, messages: [] };
+        if (latest <= cursor.lastUid) return null;
+
+        const lastUid = Math.min(latest, cursor.lastUid + 100);
+        const messages = await client.fetchAll(`${cursor.lastUid + 1}:${lastUid}`, {
+          uid: true, envelope: true,
+        }, { uid: true });
+        return { validity, lastUid, messages };
+      });
+      if (!result) return;
+
+      for (const { uid, envelope } of result.messages.sort((a, b) => a.uid - b.uid)) {
+        const sender = envelope?.from?.[0];
+        const email = sender?.address?.trim().toLowerCase() || "";
+        if (!emailPattern.test(email) || email === credentials.email) continue;
+        const id = mailId(credentials.email, result.validity, uid);
+        await createLead({
+          type: "email", autoImported: true, mailId: id, email,
+          name: (sender.name || email).slice(0, 200),
+          idea: (envelope.subject || "Без темы").slice(0, 500),
+        }, { mailId: id });
+      }
+
+      const temporary = `${cursorPath}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, JSON.stringify({ validity: result.validity, lastUid: result.lastUid }), { mode: 0o600, flag: "wx" });
+        await rename(temporary, cursorPath);
+      } finally {
+        await rm(temporary, { force: true });
+      }
+    } catch (error) {
+      console.error("Yandex Mail lead import failed:", error.code || error.name);
+    } finally {
+      importing = false;
+    }
+  }
+
+  setInterval(() => void importNewMail(), 60_000).unref();
+  void importNewMail();
 
   router.get("/", async (_req, res) => {
     try {
@@ -115,6 +183,7 @@ export function createAdminMailRouter(dataDir, statuses) {
       await mkdir(dataDir, { recursive: true });
       await writeFile(temporary, JSON.stringify(credentials), { mode: 0o600, flag: "wx" });
       await rename(temporary, configPath);
+      void importNewMail();
       return res.sendStatus(204);
     } catch {
       return res.status(500).json({ error: "Не удалось сохранить подключение." });
