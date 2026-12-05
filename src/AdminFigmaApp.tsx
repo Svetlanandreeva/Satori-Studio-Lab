@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
+import { createPortal } from "react-dom";
 import PortfolioAdminPage from "./PortfolioAdminPage";
 import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
@@ -269,12 +270,15 @@ function Shell({tab,nav,countFor,go,onLogout,mobileMenu,setMobileMenu,children}:
         <b>SATORI LAB / ADMIN</b><i>S</i>
       </header>
       <main>{children}</main>
-      <nav className="fa-bottom-nav" aria-label="Быстрый доступ" style={{ gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>{nav.slice(0, 5).map(([id, label, Icon]) =>
+    </div>
+    {/* Keep the mobile bar outside the scrolling admin shell and its stacking context. */}
+    {createPortal(<div className="admin-figma fa-mobile-nav-layer">
+      <nav className="fa-bottom-nav" aria-label="Быстрый доступ">{nav.slice(0, 5).map(([id, label, Icon]) =>
         <button type="button" key={id} className={tab === id ? "active" : ""} aria-current={tab === id || undefined} onClick={() => go(id)}>
           <Icon size={19} /><span>{label}</span>
         </button>
       )}</nav>
-    </div>
+    </div>, document.body)}
   </div>;
 }
 

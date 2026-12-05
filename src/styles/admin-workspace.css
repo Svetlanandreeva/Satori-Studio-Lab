@@ -212,10 +212,14 @@
   }
 
   .admin-figma .fa-bottom-nav {
-    left: 8px;
-    right: 8px;
-    bottom: max(6px, env(safe-area-inset-bottom));
-    height: 60px;
+    position: fixed;
+    top: auto;
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+    height: var(--fa-bottom-nav-height);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    transform: translateZ(0);
     padding: 4px;
     border: 1px solid var(--line);
     border-radius: 20px;
@@ -450,4 +454,14 @@
   .admin-figma > .fa-shell { --fa-sidebar-track: 200px; --fa-shell-gap: 12px; }
   .admin-figma > .fa-shell > .fa-sidebar { padding-inline: 12px; }
   .admin-figma .projects-workspace .project-summary-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The portal keeps the theme, but must not add another box or affect scrolling. */
+.admin-figma { --fa-bottom-nav-height: 60px; }
+.admin-figma.fa-mobile-nav-layer { display: contents; }
+
+@media (max-width: 760px) {
+  .admin-figma > .fa-shell > .fa-work {
+    padding-bottom: calc(var(--fa-bottom-nav-height) + max(6px, env(safe-area-inset-bottom, 0px)));
+  }
 }
