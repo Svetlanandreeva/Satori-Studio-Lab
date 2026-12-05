@@ -40,6 +40,33 @@
   font-size: 15px;
 }
 
+.fa-order-archive-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+
+.fa-order-archive-switch button {
+  min-height: 42px;
+  border: 1px solid #cbd9e7;
+  border-radius: 999px;
+  background: #fff;
+  color: #17213c;
+  padding: 6px 13px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.fa-order-archive-switch button[aria-pressed="true"] {
+  border-color: #18284c;
+  background: #18284c;
+  color: #fff;
+}
+
 .fa-crm-open-all,
 .fa-crm-row-open {
   text-decoration: none;

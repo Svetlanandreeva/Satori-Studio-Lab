@@ -6,6 +6,7 @@ type SiteOrder = {
   crmStatus?: string;
   crmNumber?: string;
   crmId?: string;
+  adminClosed?: boolean;
   customer?: { name?: string };
   projectId?: string;
   projectName?: string;
@@ -32,6 +33,7 @@ type SummaryRow = {
   crmNumber: string;
   crmId: string;
   projectId?: string;
+  archived?: boolean;
 };
 
 const TOKEN_KEY = "satori_admin_token";
@@ -42,6 +44,12 @@ let currentPage = "";
 let loading = false;
 let lastLoadedAt = 0;
 let lastRows: SummaryRow[] = [];
+let orderView: "active" | "archive" = "active";
+
+export function isArchivedOrder(order: Pick<SiteOrder, "adminClosed" | "crmStatus" | "fulfillmentStatus">) {
+  const status = (order.crmStatus || order.fulfillmentStatus || "").trim().toLowerCase().replace(/ё/g, "е");
+  return order.adminClosed === true || ["завершено", "завершен", "выполнен", "закрыто", "закрыт", "отказ", "отменен", "отменено"].includes(status);
+}
 
 function esc(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -100,23 +108,32 @@ function ensureContainer(main: HTMLElement) {
 }
 
 function rowsSignature(rows: SummaryRow[], page: "orders" | "leads") {
-  return `${page}:${rows.map((row) => [row.id, row.name, row.date, row.status, row.code, row.crmNumber, row.projectId].join("|")).join(";")}`;
+  return JSON.stringify([page, orderView, rows.map((row) => [row.id, row.name, row.date, row.status, row.code, row.crmNumber, row.crmId, row.projectId, row.archived])]);
 }
 
 function renderRows(container: HTMLElement, rows: SummaryRow[], page: "orders" | "leads") {
   const signature = rowsSignature(rows, page);
   if (container.dataset.signature === signature) return;
   container.dataset.signature = signature;
+  const focusedTab = container.contains(document.activeElement)
+    ? (document.activeElement as HTMLElement)?.dataset.orderView : undefined;
+  const activeCount = rows.filter((row) => !row.archived).length;
+  const archiveCount = rows.length - activeCount;
+  const visible = page === "orders" ? rows.filter((row) => Boolean(row.archived) === (orderView === "archive")) : rows;
   const noun = page === "orders" ? "Заказов" : "Заявок";
   container.innerHTML = `
     <div class="fa-crm-summary-head">
-      <div><span>SATORI / CRM</span><b>${noun}: ${rows.length}</b></div>
+      <div><span>SATORI / CRM</span><b>${page === "orders" && orderView === "archive" ? "В архиве" : noun}: ${visible.length}</b></div>
       <a class="fa-crm-open-all" href="/admin?section=projects">К проектам →</a>
     </div>
+    ${page === "orders" ? `<div class="fa-order-archive-switch" role="group" aria-label="Список заказов">
+      <button type="button" data-order-view="active" aria-pressed="${orderView === "active"}">Активные · ${activeCount}</button>
+      <button type="button" data-order-view="archive" aria-pressed="${orderView === "archive"}">Архив · ${archiveCount}</button>
+    </div>` : ""}
     <div class="fa-crm-summary-table-wrap">
       <table class="fa-crm-summary-table">
         <thead><tr><th>КЛИЕНТ — ПРОЕКТ</th><th>ДАТА</th><th>СТАТУС</th><th>КОД ПРИМЕНЁН</th><th>№ В CRM</th><th></th></tr></thead>
-        <tbody>${rows.map((row) => `
+        <tbody>${visible.map((row) => `
           <tr>
             <td data-label="Клиент — проект"><b>${esc(row.name)}</b></td>
             <td data-label="Дата">${esc(row.date)}</td>
@@ -124,9 +141,21 @@ function renderRows(container: HTMLElement, rows: SummaryRow[], page: "orders" |
             <td data-label="Код">${row.code !== "—" ? `<code>${esc(row.code)}</code>` : "—"}</td>
             <td data-label="№ в CRM"><b class="fa-crm-number">${esc(row.crmNumber)}</b></td>
             <td><a class="fa-crm-row-open" href="${esc(row.projectId ? `/admin?project=${encodeURIComponent(row.projectId)}` : crmUrl(row.crmId))}" ${row.projectId ? "" : 'target="_blank" rel="noreferrer"'}>${row.projectId ? "Открыть проект →" : "Открыть ↗"}</a></td>
-          </tr>`).join("") || `<tr><td colspan="6" class="fa-crm-empty">Пока нет записей</td></tr>`}</tbody>
+          </tr>`).join("") || `<tr><td colspan="6" class="fa-crm-empty">${page === "orders" ? (orderView === "archive" ? "Архив пока пуст." : "Активных заказов нет.") : "Пока нет записей"}</td></tr>`}</tbody>
       </table>
     </div>`;
+  container.querySelectorAll<HTMLButtonElement>("button[data-order-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const next = button.dataset.orderView === "archive" ? "archive" : "active";
+      if (next === orderView) return;
+      orderView = next;
+      renderRows(container, rows, page);
+      container.querySelector<HTMLButtonElement>(`button[data-order-view="${next}"]`)?.focus();
+    });
+  });
+  if (focusedTab === "active" || focusedTab === "archive") {
+    container.querySelector<HTMLButtonElement>(`button[data-order-view="${focusedTab}"]`)?.focus();
+  }
 }
 
 async function loadRows(page: "orders" | "leads") {
@@ -138,6 +167,7 @@ async function loadRows(page: "orders" | "leads") {
       projectId: order.projectId,
       date: fmtDate(order.createdAt),
       status: order.crmStatus || order.fulfillmentStatus || "Новый запрос",
+      archived: isArchivedOrder(order),
       code: order.promoCode || "—",
       crmNumber: order.crmNumber || fallbackNumber(order.id),
       crmId: order.crmId || `web:${order.id}`,
@@ -167,7 +197,7 @@ async function refresh(force = false) {
 
   main.classList.add("fa-crm-summary-mode");
   const subtitle = main.querySelector<HTMLElement>(".fa-page-head p");
-  const subtitleText = "Сводка по заказам сайта и их этапам в CRM.";
+  const subtitleText = "Активные заказы и история закрытых.";
   if (subtitle && subtitle.textContent !== subtitleText) subtitle.textContent = subtitleText;
   const container = ensureContainer(main);
 
@@ -175,14 +205,15 @@ async function refresh(force = false) {
     currentPage = page;
     lastLoadedAt = 0;
     lastRows = [];
+    orderView = "active";
     delete container.dataset.signature;
   }
 
-  if (lastRows.length) renderRows(container, lastRows, page);
+  if (lastLoadedAt) renderRows(container, lastRows, page);
   if (loading || (!force && Date.now() - lastLoadedAt < 4000)) return;
 
   loading = true;
-  if (!lastRows.length) {
+  if (!lastLoadedAt) {
     delete container.dataset.signature;
     container.innerHTML = '<div class="fa-crm-loading">Загружаем данные CRM…</div>';
   }
