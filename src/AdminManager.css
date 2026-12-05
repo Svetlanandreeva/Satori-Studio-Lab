@@ -29,3 +29,16 @@
   .admin-figma .manager-row-side { justify-items: start; text-align: left; }
   .admin-figma .manager-queue :is(input,select,textarea) { font-size: 16px; }
 }
+
+.admin-figma .manager-start { display: grid; gap: 12px; padding: 16px; }
+.admin-figma .manager-start :is(h2,p,ol) { margin: 0; }
+.admin-figma .manager-start h2 { font-size: 19px; }
+.admin-figma .manager-start ol { padding-left: 23px; display: grid; gap: 9px; }
+.admin-figma .manager-start li, .admin-figma .manager-start p { line-height: 1.5; }
+.admin-figma .manager-start li button { margin: 0 5px 4px 0; }
+.admin-figma .manager-escalate { padding: 10px 12px; border-radius: 9px; background: #e8eef5; color: #233750; }
+.admin-figma :is(.manager-script,.manager-starter-scripts) > summary { cursor: pointer; font-weight: 650; color: #174875; padding: 6px 0; }
+.admin-figma .manager-script { margin-top: 5px; }
+.admin-figma .manager-script p { margin: 4px 0 8px; white-space: pre-wrap; }
+.admin-figma .manager-script span[role="status"] { margin-left: 8px; font-size: 13px; }
+.admin-figma #manager-work-queue { scroll-margin-top: 90px; }

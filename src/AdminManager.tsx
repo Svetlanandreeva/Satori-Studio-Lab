@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { CalendarClock, ExternalLink, Plus, Search } from "lucide-react";
 import "./AdminManager.css";
+import { scriptFor, starterScripts } from "./adminManagerScripts.mjs";
 
 const STATES = { write: "Написать", pause: "Пауза", clarify: "Уточнить", done: "Готово" } as const;
 const CHANNELS = { mail: "Почта", telegram: "Telegram", vk: "ВКонтакте", phone: "Телефон", other: "Другой" } as const;
@@ -30,6 +31,20 @@ async function request<T>(token: string, suffix = "", method = "GET", data?: Par
     throw new Error(data?.error || "Не удалось выполнить действие.");
   }
   return response.status === 204 ? undefined as T : response.json();
+}
+
+function ManagerScript({ label, text }: { label: string; text: string }) {
+  const [feedback, setFeedback] = useState("");
+  async function copy() {
+    try { await navigator.clipboard.writeText(text); setFeedback("Скопировано."); }
+    catch { setFeedback("Не скопировалось. Выдели текст и скопируй вручную."); }
+  }
+  return <details className="manager-script">
+    <summary>{label}</summary>
+    <p>{text}</p>
+    <button className="fa-outline-button" type="button" onClick={copy} aria-label={`Скопировать: ${label}`}>Скопировать текст</button>
+    <span role="status">{feedback}</span>
+  </details>;
 }
 
 export default function AdminManager({ token }: { token: string }) {
@@ -106,6 +121,20 @@ export default function AdminManager({ token }: { token: string }) {
       <div><h1>Менеджер</h1><p>Кому написать, что уточнить и когда вернуться к разговору.</p></div>
       <button className="fa-primary" type="button" disabled={busy || loading} onClick={() => open()}><Plus size={16}/> Добавить контакт</button>
     </header>
+    <section className="fa-card manager-start" aria-labelledby="manager-start-title">
+      <h2 id="manager-start-title">Что делать каждый день</h2>
+      <ol>
+        <li><button className="fa-outline-button" type="button" onClick={() => {setQuery(""); setFilter("due"); document.getElementById("manager-work-queue")?.scrollIntoView({ block: "start" });}}>Открыть «Пора связаться»</button> Если список пуст, сегодня напоминать никому не нужно.</li>
+        <li><b>Открой последнюю переписку.</b> Нажми ссылку в карточке. Если клиент уже ответил или кто-то из студии уже написал, второе сообщение не отправляй.</li>
+        <li><b>Сделай только то, что указано в карточке.</b> «Написать»: ответь в той же переписке. «Уточнить»: сначала проверь указанный вопрос. «Пауза»: не пиши, на назначенную дату только проверь, нет ли новостей. «Готово»: ничего не делать.</li>
+        <li><b>Запиши результат.</b> Нажми «Записать результат». В поле «Следующий шаг или комментарий» допиши с новой строки дату, что произошло и кто теперь отвечает. Например: «5 декабря: клиент прислал размеры. Передала Светлане на расчёт». Обнови статус и дату следующего шага, если она известна. Нажми «Сохранить».</li>
+      </ol>
+      <p className="manager-escalate"><b>Передай Светлане:</b> запрос цены, скидки или срочного срока, вопрос по счёту, оплате, договору или претензии. Сама ничего не обещай. Можно ответить: «Спасибо, уточню у Светланы и вернусь к вам».</p>
+      <details className="manager-starter-scripts"><summary>Готовые сообщения на каждый день</summary>
+        <p>Выбирай текст только если он подходит к последнему сообщению клиента. «Скопировать текст» ничего не отправляет.</p>
+        {starterScripts.map(item => <ManagerScript key={item.label} {...item}/>)}
+      </details>
+    </section>
     <div className="manager-summary"><span><CalendarClock size={16}/> Открыто: <b>{stats.active}</b></span><span>Пора связаться: <b>{stats.due}</b></span></div>
     {error && <p className="fa-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
@@ -127,22 +156,23 @@ export default function AdminManager({ token }: { token: string }) {
         <button className="fa-primary" disabled={busy}>{busy ? "Сохраняем…" : "Сохранить"}</button>
       </div>
     </form>}
-    <div className="manager-filters">
+    <div className="manager-filters" id="manager-work-queue">
       <label><Search size={16}/><input aria-label="Поиск по очереди менеджера" placeholder="Поиск по клиенту или контакту" value={query} onChange={event => setQuery(event.target.value)}/></label>
       <label>Статус<select aria-label="Фильтр очереди" value={filter} onChange={event => setFilter(event.target.value as Filter)}>{Object.entries(filters).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
     </div>
     {loading ? <p role="status">Загружаем очередь…</p> : shown.length ? <ul className="manager-list" aria-label="Контакты">
-      {shown.map(row => <li className="fa-card manager-row" key={row.id}>
+      {shown.map(row => { const script = scriptFor(row); return <li className="fa-card manager-row" key={row.id}>
         <div><h2>{row.title}</h2><p>{CHANNELS[row.channel]}{row.contact && ` · ${row.contact}`}</p>
-          {row.instruction && <p className="manager-instruction">{row.instruction}</p>}
-          {(row.sourceUrl || row.source) && <p>{row.sourceUrl ? <a href={row.sourceUrl} target="_blank" rel="noopener noreferrer">{row.source || "Источник"} <ExternalLink size={13}/></a> : row.source}</p>}
+          {row.instruction && <p className="manager-instruction"><b>Следующий шаг:</b> {row.instruction}</p>}
+          {(row.sourceUrl || row.source) && <p>{row.sourceUrl ? <a href={row.sourceUrl} target="_blank" rel="noopener noreferrer">Переписка или документ{row.source && ` · ${row.source}`} <ExternalLink size={13}/></a> : row.source}</p>}
+          {script && <ManagerScript {...script}/>}
         </div>
         <div className="manager-row-side">
           <span className={row.status !== "done" && row.dueDate && row.dueDate <= date ? "manager-due" : ""}>{displayDate(row.dueDate)}</span>
           <strong>{STATES[row.status]}</strong>
-          <button className="fa-outline-button" type="button" aria-label={`Редактировать: ${row.title}`} disabled={busy} onClick={() => open(row)}>Редактировать</button>
+          <button className="fa-outline-button" type="button" aria-label={`Записать результат: ${row.title}`} disabled={busy} onClick={() => open(row)}>Записать результат</button>
         </div>
-      </li>)}
+      </li>; })}
     </ul> : !error && <p className="fa-card manager-empty">{rows.length ? "Нет контактов по этому фильтру." : "Очередь пока пуста. Добавьте первый контакт."}</p>}
   </section>;
 }
