@@ -52,6 +52,69 @@ function shell(content,title,subtitle){
 
 function statCards(){const s=stats();return `<section class="stats"><div class="stat"><span>Активные проекты</span><b>${s.active}</b><small>${data.stats.webOrders||0} заказов с сайта</small></div><div class="stat"><span>Сумма в работе</span><b>${money(s.pipeline)}</b><small>без завершённых</small></div><div class="stat"><span>Получено оплат</span><b>${money(s.paid)}</b><small>по данным CRM и сайта</small></div><div class="stat"><span>Открытые задачи</span><b>${s.due}</b><small>${data.stats.leads||0} заявок с сайта</small></div></section>`}
 
+const forecastLabels = { approved:"Согласовано · ждём оплаты", pending:"На согласовании · прогноз", paused:"На паузе · отдельно от прогноза" };
+const amountRange = (low, high) => low === high ? money(low) : `${money(low)} – ${money(high)}`;
+function forecastGroups(deals) {
+  const groups = { approved:{ low:0,high:0,rows:[] }, pending:{ low:0,high:0,rows:[] }, paused:{ low:0,high:0,rows:[] } };
+  for (const deal of deals) {
+    const f = deal.forecast;
+    if (!f || !Object.hasOwn(groups, f.status) || deal.isSpam || deal.stage === "Завершено") continue;
+    if (!Number.isSafeInteger(f.low) || !Number.isSafeInteger(f.high) || f.low<=0 || f.high<f.low) continue;
+    const paid = Math.max(0,Number(deal.paid)||0);
+    const low = Math.max(0,f.low-paid), high = Math.max(0,f.high-paid);
+    if (!high) continue;
+    const group = groups[f.status];
+    group.low += low;group.high += high;group.rows.push({deal,low,high});
+  }
+  return groups;
+}
+function forecastDashboard() {
+  const groups = forecastGroups(data.deals);
+  return `<section class="project-overview" aria-label="Ожидаемые поступления" style="display:block;margin-bottom:16px">
+    <h2 class="pipeline-title">Ожидаемые поступления</h2>
+    <div class="stats">
+    ${Object.entries(groups).filter(([id,g])=>id!=="paused"||g.rows.length).map(([id,g])=>`
+      <div class="stat">
+        <span>${forecastLabels[id]}</span><b>${g.rows.length?amountRange(g.low,g.high):"—"}</b>
+        ${g.rows.length?`<details><summary>Карточек: ${g.rows.length}</summary><ul>${g.rows.map(({deal,low,high})=>`<li><button type="button" class="secondary" data-forecast-open="${esc(deal.id)}">${esc(deal.clientName||deal.title)}: ${amountRange(low,high)}</button></li>`).join("")}</ul></details>`:"<small>Нет сумм в этой группе</small>"}
+      </div>`).join("")}
+    </div><p>Это суммы к получению с учётом оплат, записанных в CRM. Прогноз не считается фактической оплатой. Сделки на паузе не входят в активное согласование.</p>
+  </section>`;
+}
+
+function attachForecastForm(dialog, deal) {
+  const f=deal.forecast;
+  const section=document.createElement("section");
+  section.className="brief-section";
+  section.innerHTML=`<h3>Ожидаемое поступление</h3><form class="form-grid" data-forecast-form>
+    <label class="field wide"><span>Статус поступления</span><select name="forecastStatus">
+      <option value="">Не учитывать в прогнозе</option>
+      ${Object.entries(forecastLabels).map(([id,label])=>`<option value="${id}"${f?.status===id?" selected":""}>${label}</option>`).join("")}</select></label>
+    <label class="field"><span>Ожидаемая полная сумма, ₽</span><input name="forecastLow" type="number" step="1" min="1" max="100000000000" value="${esc(f?.low??"")}"></label>
+    <label class="field"><span>Верхняя граница, ₽ (если диапазон)</span><input name="forecastHigh" type="number" step="1" min="1" max="100000000000" value="${esc(f?.high!==f?.low?f?.high??"": "")}"></label>
+    <p class="wide">Вводите полную стоимость без вычета оплат: CRM сама вычитает отмеченную оплату. Для подтверждённого заказа укажите одну сумму.</p>
+    <div class="modal-actions wide"><span data-forecast-result role="status"></span><button class="primary">Сохранить прогноз</button></div></form>`;
+  dialog.querySelector("#f").insertAdjacentElement("afterend",section);
+  const form=section.querySelector("form");
+  form.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const submit=e.submitter;
+    const result=form.querySelector("[data-forecast-result]");
+    const {forecastStatus:status,forecastLow:low,forecastHigh:high}=Object.fromEntries(new FormData(form));
+    if(status&&(!low||Number(high||low)<Number(low)||(status==="approved"&&high&&Number(high)!==Number(low)))) {
+      result.textContent="Проверьте суммы: для согласованного заказа нужна одна точная сумма.";return;
+    }
+    submit.disabled=true;
+    try {
+      const forecast=status?{status,low:Number(low),high:Number(high||low)}:null;
+      await api(`/api/deals/${encodeURIComponent(deal.id)}/forecast`,{method:"PATCH",body:JSON.stringify({forecast})});
+      await load();
+      dialog.close();
+      toast("Прогноз поступления сохранён");
+    } catch (error) {result.textContent=error.message;} finally {submit.disabled=false;}
+  });
+}
+
 function sourceLabel(d){return d.source==="web"?"заказ с сайта":d.source==="lead"?"заявка с сайта":"ручной проект"}
 function dealCard(d){
   const pct=d.amount?Math.min(100,Math.round((Number(d.paid||0)/Number(d.amount))*100)):0;
@@ -71,7 +134,7 @@ function pipelineView(){
     `<li><span>${esc(stage)}</span><meter min="0" max="${mostDeals}" value="${deals.length}" aria-hidden="true"></meter><b>${deals.length}</b></li>`
   ).join("");
   shell(
-    `<section class="project-overview" aria-label="Сводка проектов">
+    `${forecastDashboard()}<section class="project-overview" aria-label="Сводка проектов">
       <div class="overview-stages"><h2>Проекты по этапам</h2><ul>${stageRows}</ul></div>
       ${statCards()}
     </section>
@@ -82,6 +145,7 @@ function pipelineView(){
     "Проекты",
     "Весь путь Satori — от первого запроса до доставки"
   );
+  root.querySelectorAll("[data-forecast-open]").forEach(button=>button.addEventListener("click",()=>openDeal(button.dataset.forecastOpen)));
   root.querySelectorAll(".deal").forEach(card=>{
     card.addEventListener("dragstart",()=>card.classList.add("dragging"));
     card.addEventListener("dragend",()=>card.classList.remove("dragging"));
@@ -182,6 +246,7 @@ function openDeal(id){
   const d=dialog(`<div class="modal-head"><div><div class="eyebrow">${sourceLabel(deal).toUpperCase()}</div><h2>${esc(deal.title)}</h2></div><button data-close>×</button></div><form id="f" class="form-grid"><label class="field wide"><span>ЭТАП</span><select name="stage">${data.stages.map(s=>`<option ${s===deal.stage?"selected":""}>${esc(s)}</option>`).join("")}</select></label>${field("КЛИЕНТ","clientName",deal.clientName||"","text",true)}${field("СУММА, ₽","amount",deal.amount||0,"number")}${field("ОПЛАЧЕНО, ₽","paid",deal.paid||0,"number")}${field("СРОК","deadline",deal.deadline||"","date")}${isWeb?field("ТРЕК-НОМЕР","trackingCode",deal.trackingCode||""):""}${field("ЗАМЕТКИ","notes",deal.notes||"","textarea",true)}<div class="modal-actions wide">${deal.source==="lead"?`<button type="button" class="secondary" id="mark-lead-spam">${deal.isSpam?"Восстановить":"В спам"}</button>${deal.isSpam?'<button type="button" class="secondary crm-spam-delete" id="delete-lead">Удалить навсегда</button>':""}`:(!isSystem?'<button type="button" class="secondary" id="delete-deal">Удалить</button>':"")}<button class="primary">Сохранить</button></div></form>`);
   closeButtons(d);
   if(isSystem){d.querySelectorAll('input[name="clientName"],input[name="amount"],input[name="paid"],input[name="deadline"],textarea[name="notes"]').forEach(x=>x.disabled=true);}
+  if(!deal.isSpam&&deal.stage!=="Завершено")attachForecastForm(d,deal);
   d.querySelector("#f").addEventListener("submit",async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));await api(`/api/deals/${encodeURIComponent(deal.id)}`,{method:"PATCH",body:JSON.stringify(body)});d.close();toast("Проект обновлён");await load();});
   d.querySelector("#delete-deal")?.addEventListener("click",async()=>{if(!confirm("Удалить проект из CRM?"))return;try{await api(`/api/deals/${encodeURIComponent(deal.id)}`,{method:"DELETE"});d.close();await load();}catch(err){toast(err.message);}});
   d.querySelector("#mark-lead-spam")?.addEventListener("click",async()=>{d.close();await changeLeadSpam(deal,!deal.isSpam);});

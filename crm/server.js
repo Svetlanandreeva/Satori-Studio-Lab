@@ -54,6 +54,7 @@ async function readCrm() {
     leadStages: data.leadStages && typeof data.leadStages === "object" ? data.leadStages : {},
     webOrderBriefs: data.webOrderBriefs && typeof data.webOrderBriefs === "object" ? data.webOrderBriefs : {},
     leadBriefs: data.leadBriefs && typeof data.leadBriefs === "object" ? data.leadBriefs : {},
+    forecasts: data.forecasts && typeof data.forecasts === "object" && !Array.isArray(data.forecasts) ? data.forecasts : {},
   };
 }
 
@@ -341,7 +342,10 @@ app.get("/api/bootstrap", requireAdmin, async (req, res) => {
       createdAt: l.createdAt,
     }));
     res.set("Cache-Control", "no-store");
-    res.json({ stages: STAGES, contacts: inferredContacts(orders, activeLeads, crm.clients), deals: [...crm.deals, ...leadDeals, ...webDeals], tasks: crm.tasks, stats: { webOrders: orders.length, leads: activeLeads.length, spam: leads.length - activeLeads.length } });
+    const deals = [...crm.deals, ...leadDeals, ...webDeals].map((deal) => ({
+      ...deal, forecast: Object.hasOwn(crm.forecasts, deal.id) ? crm.forecasts[deal.id] : null,
+    }));
+    res.json({ stages: STAGES, contacts: inferredContacts(orders, activeLeads, crm.clients), deals, tasks: crm.tasks, stats: { webOrders: orders.length, leads: activeLeads.length, spam: leads.length - activeLeads.length } });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Не удалось загрузить CRM" });
@@ -371,6 +375,34 @@ app.post("/api/deals", requireAdmin, async (req, res) => {
   const deal = { id: randomUUID(), source: "manual", title: String(req.body?.title || "Новый заказ").trim(), clientId: String(req.body?.clientId || ""), clientName: String(req.body?.clientName || "").trim(), amount: Number(req.body?.amount || 0), paid: Number(req.body?.paid || 0), stage: STAGES.includes(req.body?.stage) ? req.body.stage : STAGES[0], deadline: String(req.body?.deadline || ""), notes: String(req.body?.notes || "").trim(), brief: req.body?.brief && typeof req.body.brief === "object" ? req.body.brief : null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
   const saved = await mutate((data) => { data.deals.unshift(deal); return deal; });
   res.json(saved);
+});
+
+app.patch("/api/deals/:id/forecast", requireAdmin, async (req, res) => {
+  const id = String(req.params.id);
+  const input = req.body?.forecast;
+  const validAmount = (value) => Number.isSafeInteger(value) && value > 0 && value <= 100_000_000_000;
+  if (input !== null && (!input || !["approved", "pending", "paused"].includes(input.status)
+      || !validAmount(input.low) || !validAmount(input.high) || input.low > input.high
+      || (input.status === "approved" && input.low !== input.high))) {
+    return res.status(400).json({ error: "Укажите корректные суммы. Для согласованного заказа нужна одна точная сумма." });
+  }
+  try {
+    const type = id.startsWith("web:") ? "web" : id.startsWith("lead:") ? "lead" : "manual";
+    const systemExists = type === "web" ? (await listOrders()).some(row => "web:" + row.id === id)
+      : type === "lead" ? (await listLeads()).some(row => "lead:" + row.id === id && !row.isSpam) : true;
+    if (!systemExists) return res.status(404).json({ error: "Активная карточка не найдена" });
+    const saved = await mutate(data => {
+      if (type === "manual" && !data.deals.some(row => row.id === id)) return false;
+      if (input === null) delete data.forecasts[id];
+      else data.forecasts[id] = { status: input.status, low: input.low, high: input.high };
+      return true;
+    });
+    if (!saved) return res.status(404).json({ error: "Карточка не найдена" });
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ error: "Не удалось сохранить прогноз поступления" });
+  }
 });
 
 app.patch("/api/deals/:id", requireAdmin, async (req, res) => {
