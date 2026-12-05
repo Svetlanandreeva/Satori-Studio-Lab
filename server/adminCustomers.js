@@ -25,7 +25,7 @@ function eventFields(input) {
   const date = field(input?.date, 10), subject = field(input?.subject, 250), body = field(input?.body, 4000), link = field(input?.link, 750);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date || !subject || !body) return null;
   if (link) {
-    try {const url = new URL(link); if (url.origin !== "https://mail.yandex.ru" || url.username || url.password) return null;}
+    try {const url = new URL(link); if (!["https://mail.yandex.ru", "https://web.telegram.org", "https://t.me"].includes(url.origin) || url.username || url.password) return null;}
     catch {return null;}
   }
   return { date, subject, body, link };
@@ -189,7 +189,12 @@ export function createAdminCustomersRouter(dataDir) {
         customer.notes.push({ id: randomUUID(), text: value, date: new Date().toISOString() });
       } else if (action === "event") {
         customer.events ||= [];
-        if (!customer.events.some(row => row.date === event.date && row.subject === event.subject && row.body === event.body)) {
+        const eventId = field(req.body.event?.id, 100);
+        if (eventId) {
+          const index = customer.events.findIndex(row => row.id === eventId);
+          if (index < 0) return { error: "Событие не найдено.", status: 404 };
+          customer.events[index] = { id: eventId, ...event };
+        } else if (!customer.events.some(row => row.date === event.date && row.subject === event.subject && row.body === event.body)) {
           customer.events.push({ id: randomUUID(), ...event });
         }
       } else if (action === "order") {

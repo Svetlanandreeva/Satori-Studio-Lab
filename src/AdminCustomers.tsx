@@ -21,6 +21,17 @@ const amount = (value: number) => value.toLocaleString("ru-RU") + " ₽";
 const forecastLabels = { approved: "Согласовано · ждём оплаты", pending: "На согласовании", paused: "На паузе" };
 const blankContact = (): ContactPerson => ({ name: "", role: "", email: "", phone: "" });
 
+const historyFields = ["Запрос", "Ответ", "Обсудили", "Срок / следующий шаг"] as const;
+const linesForEvent = (body: string) => {
+  const values = new Map<string, string>();
+  body.split("\n").forEach(line => {
+    const key = historyFields.find(name => line.startsWith(name + ": "));
+    if (key) values.set(key, line.slice(key.length + 2));
+  });
+  return values;
+};
+const tel = (phone: string) => phone.replace(/[^+\d]/g, "");
+
 export default function AdminCustomers({ initialId, token, orders, openOrder }: {
   initialId: string; token: string; orders: Order[]; openOrder: (id: string) => void;
 }) {
@@ -35,6 +46,8 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
   const [mail, setMail] = useState<MailHistory | null>(null);
   const [mailError, setMailError] = useState("");
   const [mailVersion, refreshMail] = useState(0);
+  const [editingEvent, setEditingEvent] = useState<Milestone | null>(null);
+  const [eventOpen, setEventOpen] = useState(false);
   const [people, setPeople] = useState<ContactPerson[]>([]);
   const details = useRef<HTMLElement>(null);
   const [error, setError] = useState("");
@@ -76,6 +89,7 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
 
   useEffect(() => {
     setHistoryView("events");
+    setEditingEvent(null); setEventOpen(false);
     if (customer && window.matchMedia("(max-width: 760px)").matches) {
       details.current?.scrollIntoView({ block: "start" });
     }
@@ -109,11 +123,14 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
   const linkedOrders = orders.filter(order => customer?.orders.some(link => link.id === order.id) || (crmContactId && order.crmContactId === crmContactId));
   const history: (Entry & { link?: string; dateOnly?: boolean })[] = [
     ...(customer?.events || []).map(event => ({ ...event, timestamp: event.date, dateOnly: true })),
-    ...(customer?.notes.map(note => ({ id: note.id, timestamp: note.date, subject: "Заметка", body: note.text })) || []),
-    ...(customer?.orders.map(link => ({ id: "order:" + link.id, timestamp: link.date, subject: "Заказ привязан", body: linkedOrders.find(order => order.id === link.id) ? label(linkedOrders.find(order => order.id === link.id)!) : link.id })) || []),
+
   ].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   const entries = historyView === "events" ? history : historyView === "mail" ? [...(mail?.entries || [])].sort((a,b) => a.timestamp.localeCompare(b.timestamp)) : [...timeline].sort((a,b) => a.timestamp.localeCompare(b.timestamp));
   const primaryAddress = customer?.email || customer?.contacts?.find(person => person.email)?.email;
+  const visibleContacts = customer ? customer.contacts?.length ? customer.contacts :
+    (customer.email || customer.phone ? [{ name: customer.name, role: "", email: customer.email, phone: customer.phone }] : []) : [];
+  const eventValues = linesForEvent(editingEvent?.body || "");
+  if (editingEvent && !eventValues.size) eventValues.set("Обсудили", editingEvent.body.replace(/\s+/g," ").trim());
 
   return <>
     <div className="fa-page-head"><div><h1>Клиенты</h1></div></div>
@@ -145,14 +162,11 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
       </section>
       {customer && <section ref={details} key={customer.id} className="fa-card fa-detail fa-customer-detail">
         <h2>{customer.name}</h2>
-        <h3>Ожидаемые поступления</h3>
-        {customer.forecasts?.length ? <ul className="customer-finance">{customer.forecasts.map(f => <li key={f.id}>
-          <span>{forecastLabels[f.status]}</span><strong>{f.low === f.high ? amount(f.low) : amount(f.low) + " – " + amount(f.high)}</strong>
-        </li>)}</ul> : <p className="fa-helper">{customer.forecasts === null ? "Прогноз из CRM пока недоступен." : "В CRM нет согласованной или оценочной суммы."}</p>}
         <h3>Контакты</h3>
-        {!!customer.contacts?.length && <ul className="customer-people">{customer.contacts.map((person, i) => <li key={i}>
+        {!visibleContacts.length && <p className="fa-helper">Контакты ещё не указаны.</p>}
+        {!!visibleContacts.length && <ul className="customer-people">{visibleContacts.map((person, i) => <li key={i}>
           <strong>{person.name || person.email}</strong>{person.role && <small>{person.role}</small>}
-          {person.email && <a href={`mailto:${person.email}`}>{person.email}</a>}{person.phone && <span>{person.phone}</span>}
+          {person.email && <a href={`mailto:${person.email}`}>{person.email}</a>}{person.phone && <a href={`tel:${tel(person.phone)}`}>{person.phone}</a>}
         </li>)}</ul>}
         <details><summary>Редактировать контакты</summary>
         <form onSubmit={event => {
@@ -174,24 +188,37 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
           <button className="fa-outline-button" disabled={busy}>Сохранить контакты</button>
         </form>
         </details>
+        <h3>Ожидаемые поступления</h3>
+        {customer.forecasts?.length ? <ul className="customer-finance">{customer.forecasts.map(f => <li key={f.id}>
+          <span>{forecastLabels[f.status]}</span><strong>{f.low === f.high ? amount(f.low) : amount(f.low) + " – " + amount(f.high)}</strong>
+        </li>)}</ul> : <p className="fa-helper">{customer.forecasts === null ? "Прогноз из CRM пока недоступен." : "В CRM нет согласованной или оценочной суммы."}</p>}
         <h3>История переписки и договорённостей</h3>
         <div className="customer-history-switch" role="group" aria-label="Источники истории">
           {([["events","Хронология"],["mail","Почта"],["telegram","Telegram"]] as const).map(([key,label]) =>
             <button key={key} type="button" className="fa-outline-button" aria-pressed={historyView === key} onClick={() => setHistoryView(key)}>{label}</button>)}
         </div>
-        {historyView === "events" && <details><summary>Добавить событие или заметку</summary>
-          <form onSubmit={event => {
-            event.preventDefault(); const form = event.currentTarget;
-            const fields = Object.fromEntries(new FormData(form));
-            void run(async () => { await save({ action:"event", event:fields }); form.reset(); });
+        {historyView === "events" && <div className="customer-event-editor">
+          <button type="button" className="fa-outline-button" onClick={() => {setEditingEvent(null);setEventOpen(!eventOpen || !!editingEvent);}}>{eventOpen && !editingEvent ? "Свернуть форму" : "Добавить событие"}</button>
+          {eventOpen && <form key={editingEvent?.id || "create"} onSubmit={event => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            const body = historyFields.flatMap((name, index) => {
+              const value = String(fields.get("part" + index) || "").replace(/\s+/g, " ").trim();
+              return value ? [name + ": " + value] : [];
+            }).join("\n");
+            if (!body) { setError("Заполните хотя бы один пункт события."); return; }
+            void run(async () => {
+              await save({ action:"event", event: { id: editingEvent?.id, date: fields.get("date"), subject: fields.get("subject"), link: fields.get("link"), body } });
+              setEditingEvent(null); setEventOpen(false);
+            });
           }}>
-            <label className="fa-field-label">Дата события<input name="date" type="date" required /></label>
-            <label className="fa-field-label">Название события<input name="subject" required maxLength={250} /></label>
-            <label className="fa-field-label">Что произошло<textarea name="body" required rows={3} maxLength={4000} /></label>
-            <label className="fa-field-label">Ссылка на письмо (необязательно)<input name="link" type="url" /></label>
+            <label className="fa-field-label">Дата события<input name="date" type="date" required defaultValue={editingEvent?.date} /></label>
+            <label className="fa-field-label">Название события<input name="subject" required maxLength={250} defaultValue={editingEvent?.subject} /></label>
+            {historyFields.map((name,index) => <label key={name} className="fa-field-label">{name}<textarea name={"part" + index} rows={2} maxLength={850} defaultValue={eventValues.get(name)} /></label>)}
+            <label className="fa-field-label">Ссылка на источник (необязательно)<input name="link" type="url" defaultValue={editingEvent?.link} /></label>
             <button className="fa-primary" disabled={busy}>Сохранить событие</button>
-          </form>
-        </details>}
+          </form>}
+        </div>}
         {historyView === "mail" && <div className="customer-mail-actions">
           {!!primaryAddress && <a href={`https://mail.yandex.ru/#/search?request=${encodeURIComponent(primaryAddress)}`} target="_blank" rel="noreferrer">Искать переписку в Яндекс Почте ↗</a>}
           <button type="button" className="fa-outline-button" onClick={() => refreshMail(n => n + 1)}>Обновить почту</button>
@@ -204,9 +231,19 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
         {entries.length ? <ol className="customer-timeline">{entries.map(entry => <li key={entry.id}>
           <small>{("dateOnly" in entry && entry.dateOnly) ? new Date(entry.timestamp + "T12:00:00").toLocaleDateString("ru-RU") : new Date(entry.timestamp).toLocaleString("ru-RU")}{entry.sender ? ` · ${entry.sender}` : ""}</small>
           <h4>{entry.subject}</h4>
-          <p>{entry.body}</p>
-          {"link" in entry && typeof entry.link === "string" && entry.link.startsWith("https://mail.yandex.ru/") && <a href={entry.link} target="_blank" rel="noreferrer">Открыть письмо ↗</a>}
-        </li>)}</ol> : historyView === "events" || (historyView === "mail" && mail?.state === "ready") ? <p className="fa-helper">Записей пока нет.</p> : null}
+          {historyView === "events" && linesForEvent(entry.body).size ?
+            <dl>{Array.from(linesForEvent(entry.body)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : <p>{entry.body}</p>}
+          {"link" in entry && typeof entry.link === "string" && /^https:\/\/(mail\.yandex\.ru|web\.telegram\.org|t\.me)\//.test(entry.link) && <a href={entry.link} target="_blank" rel="noreferrer">Открыть источник ↗</a>}
+          {historyView === "events" && <button type="button" className="fa-outline-button fa-small" onClick={() => {
+            setEditingEvent(customer.events?.find(row => row.id === entry.id) || null);
+            setEventOpen(true);
+            details.current?.querySelector(".customer-event-editor")?.scrollIntoView({block:"start"});
+          }}>Редактировать событие</button>}
+        </li>)}</ol> : historyView === "events" || (historyView === "mail" && mail?.state === "ready") ? <p className="fa-helper">Событий пока нет.</p> : null}
+        {historyView === "events" && !!customer.notes.length && <details className="customer-previous-notes">
+          <summary>Прежние заметки ({customer.notes.length})</summary>
+          <ul>{customer.notes.map(note => <li key={note.id}><time>{new Date(note.date).toLocaleDateString("ru-RU")}</time><p>{note.text}</p></li>)}</ul>
+        </details>}
         <h3>Заказы</h3>
         {linkedOrders.map(order => <p key={order.id}>{order.projectId
           ? <a className="fa-outline-button" href={`/admin?project=${encodeURIComponent(order.projectId)}`}>{label(order)}</a>

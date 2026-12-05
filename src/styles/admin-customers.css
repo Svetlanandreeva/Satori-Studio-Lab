@@ -32,3 +32,27 @@
   .fa-customer-detail .customer-history-switch button { min-height: 42px; }
   .admin-figma main:has(.fa-customer-detail) > .fa-page-head { margin-bottom: 12px; }
 }
+.admin-figma .fa-customer-detail > h2 { font-size: clamp(20px, 4vw, 29px); line-height: 1.18; }
+.fa-customer-detail .customer-people { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.fa-customer-detail :is(.customer-people,.customer-finance) li { min-width: 0; align-content: start; }
+.fa-customer-detail .customer-people a { text-decoration: underline; text-underline-offset: 3px; }
+.fa-customer-detail .customer-event-editor { scroll-margin-top: 114px; margin-block: 10px 14px; }
+.fa-customer-detail .customer-event-editor form { margin: 10px 0 16px; }
+.fa-customer-detail .customer-event-editor textarea { width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); resize: vertical; }
+.fa-customer-detail .customer-event-editor .fa-primary { margin-top: 12px; }
+.fa-customer-detail .customer-timeline { margin-top: 16px; }
+.fa-customer-detail .customer-timeline h4 { font-size: 15px; line-height: 1.35; }
+.fa-customer-detail .customer-timeline dl { display: grid; gap: 7px; margin: 8px 0; }
+.fa-customer-detail .customer-timeline dl > div { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 8px; }
+.fa-customer-detail .customer-timeline dt { font-weight: 650; color: var(--ink); }
+.fa-customer-detail .customer-timeline dd { margin: 0; line-height: 1.45; color: var(--muted); }
+.fa-customer-detail .customer-timeline .fa-small { display: flex; margin-top: 8px; }
+.fa-customer-detail .customer-previous-notes { margin-top: 14px; }
+.admin-figma .fa-customer-detail :is(.fa-outline-button,select,.fa-field-label) { min-width: 0; max-width: 100%; }
+.admin-figma .fa-customer-detail .fa-outline-button { white-space: normal; text-align: start; word-break: break-word; padding-block: 7px; }
+.admin-figma .fa-customer-detail select { text-overflow: ellipsis; }
+@media (max-width: 520px) {
+  .admin-figma .fa-customer-detail { scroll-margin-top: 125px; }
+  .fa-customer-detail .customer-timeline dl > div { display: block; }
+  .fa-customer-detail .customer-timeline dd { margin-top: 2px; }
+}
