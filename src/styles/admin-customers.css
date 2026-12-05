@@ -1,0 +1,34 @@
+.admin-figma .fa-customer-detail {
+  min-width: 0;
+  max-height: none;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 85px;
+}
+.fa-customer-detail :is(.customer-people,.customer-finance,.customer-timeline) {
+  list-style: none;
+  margin: 10px 0 14px;
+  padding: 0;
+}
+.fa-customer-detail :is(.customer-people,.customer-finance) { display: grid; gap: 8px; }
+.fa-customer-detail :is(.customer-people,.customer-finance) li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #d5e0ed;
+  border-radius: 12px;
+}
+.fa-customer-detail .customer-finance strong { font-size: 19px; }
+.fa-customer-detail .customer-history-switch,
+.fa-customer-detail .customer-mail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.fa-customer-detail .customer-history-switch [aria-pressed="true"] { background: #e6f4cd; border-color: #8db058; }
+.fa-customer-detail summary { cursor: pointer; margin: 10px 0; }
+.fa-customer-detail .customer-contact-edit { min-width: 0; border: 1px solid #d5e0ed; border-radius: 12px; margin: 10px 0; padding: 10px; }
+.fa-customer-detail .customer-timeline { padding-left: 12px; border-left: 2px solid #cedbeb; }
+.fa-customer-detail .customer-timeline li { margin: 0; padding: 9px 5px 13px; border-bottom: 1px solid #d5e0ed; }
+.fa-customer-detail .customer-timeline h4 { margin: 4px 0; }
+.fa-customer-detail .customer-timeline p { margin: 4px 0; white-space: pre-wrap; }
+@media (max-width: 760px) {
+  .fa-customer-detail .customer-history-switch button { min-height: 42px; }
+  .admin-figma main:has(.fa-customer-detail) > .fa-page-head { margin-bottom: 12px; }
+}

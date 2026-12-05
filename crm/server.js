@@ -7,7 +7,8 @@ import { randomUUID } from "node:crypto";
 import { config as loadEnv } from "dotenv";
 import webpush from "web-push";
 import { login, requireAdmin } from "../server/auth.js";
-import { listOrders, updateOrder } from "../server/orders.js";
+import { getOrder, listOrderOptions, listOrders, updateOrder } from "../server/orders.js";
+import { CRM_STAGES as STAGES, mapCrmStageToOrder } from "../server/crmOrderStages.js";
 import { listLeads, updateLead, deleteLeadIfSpam } from "../server/leads.js";
 import { createIntegrationsRouter, startIntegrationWatcher } from "./integrations-router.js";
 import { createParserHistoryRouter } from "./parser-history.js";
@@ -24,7 +25,6 @@ const PUSH_FILE = path.join(DATA_DIR, "push-subscriptions.json");
 const VAPID_FILE = path.join(DATA_DIR, "vapid.json");
 const PUBLIC_DIR = path.join(__dirname, "public");
 const BRAND_DIR = path.join(__dirname, "..", "public");
-const STAGES = ["Новый запрос", "Расчёт", "Согласовано", "В производстве", "Готово", "Доставка", "Завершено"];
 const PUSH_POLL_MS = Math.max(5000, Number(process.env.CRM_PUSH_POLL_MS || 10000));
 
 let writeQueue = Promise.resolve();
@@ -191,14 +191,6 @@ function mapOrderStage(order) {
   if (status === "Собран") return "Готово";
   if (status === "В работе") return "В производстве";
   return "Новый запрос";
-}
-
-function mapCrmStageToOrder(stage) {
-  if (stage === "Завершено") return "Выполнен";
-  if (stage === "Доставка") return "Отправлен";
-  if (stage === "Готово") return "Собран";
-  if (["Расчёт", "Согласовано", "В производстве"].includes(stage)) return "В работе";
-  return "Новый";
 }
 
 async function createAiDeal(input = {}) {
@@ -430,18 +422,23 @@ app.patch("/api/deals/:id", requireAdmin, async (req, res) => {
   if (dealId.startsWith("web:")) {
     const orderId = dealId.slice(4);
     if (req.body?.stage !== undefined && !STAGES.includes(req.body.stage)) return res.status(400).json({ error: "Некорректный этап" });
+    const order = await getOrder(orderId) || (await listOrderOptions()).orders.find((item) => item.id === orderId);
+    if (!order) return res.status(404).json({ error: "Заказ не найден" });
     const patch = {};
-    if (req.body?.stage !== undefined) {
-      await mutate((data) => { data.webOrderStages = data.webOrderStages || {}; data.webOrderStages[orderId] = req.body.stage; return true; });
-      patch.fulfillmentStatus = mapCrmStageToOrder(req.body.stage);
+    const fulfillment = req.body?.stage === undefined ? null : mapCrmStageToOrder(req.body.stage);
+    if (fulfillment !== null) patch.fulfillmentStatus = fulfillment;
+    if (req.body?.trackingCode !== undefined && String(req.body.trackingCode || "") !== (order.trackingCode || "")) {
+      patch.trackingCode = String(req.body.trackingCode || "");
     }
-    if (req.body?.brief !== undefined) {
-      await mutate((data) => { data.webOrderBriefs = data.webOrderBriefs || {}; data.webOrderBriefs[orderId] = req.body.brief && typeof req.body.brief === "object" ? req.body.brief : null; return true; });
-    }
-    if (req.body?.trackingCode !== undefined) patch.trackingCode = String(req.body.trackingCode || "");
     if (Object.keys(patch).length) {
       const updated = await updateOrder(orderId, patch);
       if (!updated) return res.status(404).json({ error: "Заказ не найден" });
+    }
+    if (req.body?.stage !== undefined || req.body?.brief !== undefined) {
+      await mutate((data) => {
+        if (req.body?.stage !== undefined) data.webOrderStages[orderId] = req.body.stage;
+        if (req.body?.brief !== undefined) data.webOrderBriefs[orderId] = req.body.brief && typeof req.body.brief === "object" ? req.body.brief : null;
+      });
     }
     return res.json({ ok: true });
   }

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { getProduct } from "./products.js";
 import { getPayment } from "./yookassa.js";
 import { crmOrders, syncCrmProject, crmConnectionInfo } from "./crmProjectSync.js";
+import { isCommercialOrderStage } from "./crmOrderStages.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ORDERS_FILE = path.join(__dirname, "data", "orders.json");
@@ -49,14 +50,15 @@ function fallbackCrmStatus(order) {
   return "Новый запрос";
 }
 
-async function enrichOrders(orders) {
-  const stages = await readCrmStages();
+async function enrichOrders(orders, stages) {
   return orders.map(({ mailAttachments, ...order }) => ({
     ...order,
     ...(mailAttachments && { mailAttachments: mailAttachments.map(({ source, ...metadata }) => metadata) }),
     fulfillmentStatus: normalizeFulfillmentStatus(order.fulfillmentStatus),
     crmNumber: order.crmNumber || crmNumber(order.id),
-    crmStatus: order.crmSyncState === "local" ? fallbackCrmStatus(order) : stages[order.id] || order.crmStatus || fallbackCrmStatus(order),
+    crmStatus: isCommercialOrderStage(stages[order.id])
+      ? stages[order.id]
+      : order.crmSyncState === "local" ? fallbackCrmStatus(order) : stages[order.id] || order.crmStatus || fallbackCrmStatus(order),
     crmId: order.crmDealId || order.crmId || `web:${order.id}`,
   }));
 }
@@ -202,15 +204,19 @@ export async function listOrders() {
 }
 
 export async function listOrderOptions() {
-  const local = await enrichOrders(await readOrders());
+  const [stored, stages] = await Promise.all([readOrders(), readCrmStages()]);
+  const local = await enrichOrders(stored, stages);
   try {
     if (!(await crmConnectionInfo()).enabled) return { orders: local, crmAvailable: false, crmEnabled: false };
     const remote = await crmOrders();
     const orders = local.map((order) => {
       const match = remote.find((item) => item.id === order.id || item.crmDealId === order.crmDealId);
-      return match ? { ...order, crmDealId: match.crmDealId, crmContactId: match.crmContactId, customerId: match.customerId || order.customerId, crmId: match.crmId, crmStatus: match.crmStatus } : order;
+      return match ? { ...order, crmDealId: match.crmDealId, crmContactId: match.crmContactId, customerId: match.customerId || order.customerId, crmId: match.crmId, crmStatus: isCommercialOrderStage(stages[order.id]) ? stages[order.id] : match.crmStatus } : order;
     });
-    for (const order of remote) if (!orders.some((item) => item.id === order.id || item.crmDealId === order.crmDealId)) orders.push(order);
+    for (const order of remote) {
+      if (orders.some((item) => item.id === order.id || item.crmDealId === order.crmDealId)) continue;
+      orders.push(isCommercialOrderStage(stages[order.id]) ? { ...order, crmStatus: stages[order.id] } : order);
+    }
     return { orders, crmAvailable: true };
   } catch (error) {
     return { orders: local, crmAvailable: false, warning: `${error.message || "Не удалось загрузить сделки основной CRM."} Доступны сохранённые заказы сайта.` };

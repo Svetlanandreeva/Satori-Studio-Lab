@@ -6,8 +6,30 @@ import { requireAdmin } from "./auth.js";
 import { crmRequest } from "./crmProjectSync.js";
 import { listLeads, updateLead } from "./leads.js";
 import { listOrders } from "./orders.js";
+import { customerCorrespondence } from "./customerCorrespondence.js";
 
 const field = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
+const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const forecastStates = ["approved", "pending", "paused"];
+
+function customerContactRows(input) {
+  if (!Array.isArray(input) || input.length > 20) return null;
+  const rows = input.map(row => ({ name: field(row?.name, 200), role: field(row?.role, 120), email: field(row?.email, 254).toLowerCase(), phone: field(row?.phone, 100) }));
+  if (rows.some(row => row.email && !validEmail(row.email))) return null;
+  const filled = rows.filter(row => row.name || row.email || row.phone);
+  const emails = filled.map(row => row.email).filter(Boolean);
+  return new Set(emails).size === emails.length ? filled : null;
+}
+
+function eventFields(input) {
+  const date = field(input?.date, 10), subject = field(input?.subject, 250), body = field(input?.body, 4000), link = field(input?.link, 750);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date || !subject || !body) return null;
+  if (link) {
+    try {const url = new URL(link); if (url.origin !== "https://mail.yandex.ru" || url.username || url.password) return null;}
+    catch {return null;}
+  }
+  return { date, subject, body, link };
+}
 
 export function createAdminCustomersRouter(dataDir) {
   const router = express.Router();
@@ -44,7 +66,32 @@ export function createAdminCustomersRouter(dataDir) {
     try { await handler(req, res); } catch (error) { next(error); }
   };
 
-  router.get("/", route(async (_req, res) => res.json(await read())));
+  router.get("/", route(async (_req, res) => {
+    const customers = await read();
+    const forecasts = await readFile(path.join(dataDir, "..", "..", "crm", "data", "crm.json"), "utf8")
+      .then(raw => JSON.parse(raw).forecasts || {}).catch(() => null);
+    res.json(customers.map(customer => ({
+      ...customer,
+      forecasts: forecasts ? [
+        ...customer.orders.map(order => "web:" + order.id),
+        ...(customer.leadIds || []).map(id => "lead:" + id),
+      ].filter((id, index, ids) => ids.indexOf(id) === index).flatMap(id => {
+        const f = forecasts[id];
+        return f && forecastStates.includes(f.status) && Number.isSafeInteger(f.low) && Number.isSafeInteger(f.high)
+          ? [{ id, status: f.status, low: f.low, high: f.high }] : [];
+      }) : null,
+    })));
+  }));
+  router.get("/:id/correspondence", route(async (req, res) => {
+    const customer = (await read()).find(item => item.id === req.params.id);
+    if (!customer) return res.status(404).json({ error: "Клиент не найден." });
+    try {
+      res.json(await customerCorrespondence(dataDir, [customer.email, ...(customer.contacts || []).map(row => row.email)]));
+    } catch (error) {
+      console.error("Customer mail history unavailable:", error.code || error.name);
+      res.status(502).json({ error: "Почта не ответила. Записанные события остались доступны." });
+    }
+  }));
   router.get("/telegram", async (_req, res) => {
     try {
       const data = await crmRequest("/api/messages/telegram");
@@ -73,7 +120,7 @@ export function createAdminCustomersRouter(dataDir) {
     const customer = await update(customers => {
       let target = customers.find(item => item.id === lead.convertedCustomerId || item.leadIds?.includes(lead.id));
       if (!target && email) {
-        const matches = customers.filter(item => item.email?.toLowerCase() === email.toLowerCase());
+        const matches = customers.filter(item => [item.email, ...(item.contacts || []).map(row => row.email)].some(value => value?.toLowerCase() === email.toLowerCase()));
         if (matches.length === 1) target = matches[0];
       }
       if (!target) {
@@ -115,7 +162,11 @@ export function createAdminCustomersRouter(dataDir) {
   router.patch("/:id", route(async (req, res) => {
     const { action } = req.body ?? {};
     const value = field(req.body?.value, action === "note" ? 4000 : 254);
-    if (!["profile", "note", "order", "telegram"].includes(action) || (action !== "profile" && !value)) {
+    const contacts = action === "profile" && req.body.contacts !== undefined ? customerContactRows(req.body.contacts) : undefined;
+    const event = action === "event" ? eventFields(req.body.event) : undefined;
+    if (!["profile", "note", "order", "telegram", "event"].includes(action)
+      || (["note", "order", "telegram"].includes(action) && !value)
+      || (action === "profile" && contacts === null) || (action === "event" && !event)) {
       return res.status(400).json({ error: "Проверьте данные клиента." });
     }
     if (action === "order" && !(await listOrders()).some(order => order.id === value)) {
@@ -131,9 +182,16 @@ export function createAdminCustomersRouter(dataDir) {
       if (action === "profile") {
         const name = field(req.body.name, 200);
         if (!name) return { error: "Укажите имя клиента.", status: 400 };
-        Object.assign(customer, { name, email: field(req.body.email, 254), phone: field(req.body.phone, 100) });
+        const email = field(req.body.email, 254).toLowerCase();
+        if (email && !validEmail(email)) return { error: "Проверьте основную почту.", status: 400 };
+        Object.assign(customer, { name, email, phone: field(req.body.phone, 100), ...(contacts !== undefined ? { contacts } : {}) });
       } else if (action === "note") {
         customer.notes.push({ id: randomUUID(), text: value, date: new Date().toISOString() });
+      } else if (action === "event") {
+        customer.events ||= [];
+        if (!customer.events.some(row => row.date === event.date && row.subject === event.subject && row.body === event.body)) {
+          customer.events.push({ id: randomUUID(), ...event });
+        }
       } else if (action === "order") {
         if (customers.some(item => item.id !== customer.id && item.orders.some(link => link.id === value))) {
           return { error: "Этот заказ уже привязан к другому клиенту.", status: 409 };

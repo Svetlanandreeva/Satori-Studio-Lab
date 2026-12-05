@@ -1,3 +1,5 @@
+import { isCommercialOrderStage } from "../server/crmOrderStages.js";
+
 type SiteOrder = {
   id: string;
   createdAt?: string;
@@ -47,7 +49,9 @@ let lastRows: SummaryRow[] = [];
 let orderView: "active" | "archive" = "active";
 
 export function isArchivedOrder(order: Pick<SiteOrder, "adminClosed" | "crmStatus" | "fulfillmentStatus">) {
-  const status = (order.crmStatus || order.fulfillmentStatus || "").trim().toLowerCase().replace(/ё/g, "е");
+  // A commercial stage must not unarchive an order already closed in fulfillment.
+  const source = isCommercialOrderStage(order.crmStatus) ? order.fulfillmentStatus : order.crmStatus || order.fulfillmentStatus;
+  const status = (source || "").trim().toLowerCase().replace(/ё/g, "е");
   return order.adminClosed === true || ["завершено", "завершен", "выполнен", "закрыто", "закрыт", "отказ", "отменен", "отменено"].includes(status);
 }
 

@@ -1,13 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import "./styles/admin-customers.css";
+
+type ContactPerson = { name: string; role: string; email: string; phone: string };
+type Milestone = { id: string; date: string; subject: string; body: string; link?: string };
+type Forecast = { id: string; status: "approved" | "pending" | "paused"; low: number; high: number };
 
 type Customer = {
   id: string; name: string; email: string; phone: string; crmContactId: string;
   notes: { id: string; text: string; date: string }[];
   orders: { id: string; date: string }[];
+  contacts?: ContactPerson[];
+  events?: Milestone[];
+  forecasts?: Forecast[] | null;
 };
-type Order = { id: string; crmNumber?: string; crmContactId?: string; customer?: { name?: string }; items?: { name: string }[] };
+type Order = { id: string; projectId?: string; projectName?: string; crmNumber?: string; crmContactId?: string; customer?: { name?: string }; items?: { name: string }[]; amount?: number };
 type Thread = { id: string; name?: string; handle?: string };
 type Entry = { id: string; timestamp: string; subject: string; body: string; sender?: string };
+type MailHistory = { state: "no-address" | "not-connected" | "ready" | "inbox-only"; entries: Entry[] };
+const amount = (value: number) => value.toLocaleString("ru-RU") + " ₽";
+const forecastLabels = { approved: "Согласовано · ждём оплаты", pending: "На согласовании", paused: "На паузе" };
+const blankContact = (): ContactPerson => ({ name: "", role: "", email: "", phone: "" });
 
 export default function AdminCustomers({ initialId, token, orders, openOrder }: {
   initialId: string; token: string; orders: Order[]; openOrder: (id: string) => void;
@@ -19,10 +31,17 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
   const [threads, setThreads] = useState<Thread[] | null>(null);
   const [timeline, setTimeline] = useState<Entry[]>([]);
   const [historyError, setHistoryError] = useState("");
+  const [historyView, setHistoryView] = useState<"events" | "mail" | "telegram">("events");
+  const [mail, setMail] = useState<MailHistory | null>(null);
+  const [mailError, setMailError] = useState("");
+  const [mailVersion, refreshMail] = useState(0);
+  const [people, setPeople] = useState<ContactPerson[]>([]);
+  const details = useRef<HTMLElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const customer = customers.find(item => item.id === id);
   const crmContactId = customer?.crmContactId;
+  const addressSignature = JSON.stringify([customer?.email, ...(customer?.contacts || []).map(person => person.email)]);
 
   async function request<T>(suffix: string, method = "GET", data?: object, signal?: AbortSignal): Promise<T> {
     const response = await fetch("/api/admin/customers" + suffix, {
@@ -55,6 +74,25 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
     return () => controller.abort();
   }, [id, crmContactId, token]);
 
+  useEffect(() => {
+    setHistoryView("events");
+    if (customer && window.matchMedia("(max-width: 760px)").matches) {
+      details.current?.scrollIntoView({ block: "start" });
+    }
+  }, [customer?.id]);
+
+  useEffect(() => { setPeople(customer?.contacts || []); }, [customer?.id, customer?.contacts]);
+
+  useEffect(() => {
+    if (!id || historyView !== "mail") return;
+    const controller = new AbortController();
+    setMail(null); setMailError("");
+    request<MailHistory>(`/${id}/correspondence`, "GET", undefined, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setMail(result); })
+      .catch(reason => { if (!controller.signal.aborted) setMailError(reason.message); });
+    return () => controller.abort();
+  }, [id, historyView, token, addressSignature, mailVersion]);
+
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -64,16 +102,18 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
 
   async function save(data: object) {
     const updated = await request<Customer>(`/${id}`, "PATCH", data);
-    setCustomers(previous => previous.map(item => item.id === id ? updated : item));
+    setCustomers(previous => previous.map(item => item.id === id ? { ...item, ...updated } : item));
   }
 
-  const label = (order: Order) => [order.crmNumber || order.id.slice(0, 8), order.customer?.name, order.items?.[0]?.name].filter(Boolean).join(" · ");
+  const label = (order: Order) => [order.crmNumber || order.id.slice(0, 8), order.projectName || order.items?.[0]?.name || order.customer?.name].filter(Boolean).join(" · ");
   const linkedOrders = orders.filter(order => customer?.orders.some(link => link.id === order.id) || (crmContactId && order.crmContactId === crmContactId));
-  const history = [
-    ...timeline,
+  const history: (Entry & { link?: string; dateOnly?: boolean })[] = [
+    ...(customer?.events || []).map(event => ({ ...event, timestamp: event.date, dateOnly: true })),
     ...(customer?.notes.map(note => ({ id: note.id, timestamp: note.date, subject: "Заметка", body: note.text })) || []),
     ...(customer?.orders.map(link => ({ id: "order:" + link.id, timestamp: link.date, subject: "Заказ привязан", body: linkedOrders.find(order => order.id === link.id) ? label(linkedOrders.find(order => order.id === link.id)!) : link.id })) || []),
-  ].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  ].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const entries = historyView === "events" ? history : historyView === "mail" ? [...(mail?.entries || [])].sort((a,b) => a.timestamp.localeCompare(b.timestamp)) : [...timeline].sort((a,b) => a.timestamp.localeCompare(b.timestamp));
+  const primaryAddress = customer?.email || customer?.contacts?.find(person => person.email)?.email;
 
   return <>
     <div className="fa-page-head"><div><h1>Клиенты</h1></div></div>
@@ -95,7 +135,7 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
     <div className={customer ? "fa-leads-split" : "fa-leads-split fa-leads-empty"}>
       <section className="fa-card fa-inbox" aria-label="Список клиентов">
         {customers.length === 0 && <p className="fa-lead-empty">Добавьте клиента, чтобы собрать его заказы и переписку.</p>}
-        {customers.filter(item => `${item.name} ${item.email} ${item.phone}`.toLowerCase().includes(search.trim().toLowerCase())).map(item =>
+        {customers.filter(item => [item.name, item.email, item.phone, ...(item.contacts || []).flatMap(p => [p.name,p.email,p.phone])].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map(item =>
           <div className={`fa-lead-row ${item.id === id ? "selected" : ""}`} key={item.id}>
             <button type="button" className="fa-lead-open" onClick={() => setId(item.id)}>
               <span className="fa-lead-summary"><b>{item.name}</b><small>{item.email || item.phone}</small></span>
@@ -103,20 +143,74 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
           </div>
         )}
       </section>
-      {customer && <section key={customer.id} className="fa-card fa-detail fa-customer-detail">
+      {customer && <section ref={details} key={customer.id} className="fa-card fa-detail fa-customer-detail">
         <h2>{customer.name}</h2>
+        <h3>Ожидаемые поступления</h3>
+        {customer.forecasts?.length ? <ul className="customer-finance">{customer.forecasts.map(f => <li key={f.id}>
+          <span>{forecastLabels[f.status]}</span><strong>{f.low === f.high ? amount(f.low) : amount(f.low) + " – " + amount(f.high)}</strong>
+        </li>)}</ul> : <p className="fa-helper">{customer.forecasts === null ? "Прогноз из CRM пока недоступен." : "В CRM нет согласованной или оценочной суммы."}</p>}
+        <h3>Контакты</h3>
+        {!!customer.contacts?.length && <ul className="customer-people">{customer.contacts.map((person, i) => <li key={i}>
+          <strong>{person.name || person.email}</strong>{person.role && <small>{person.role}</small>}
+          {person.email && <a href={`mailto:${person.email}`}>{person.email}</a>}{person.phone && <span>{person.phone}</span>}
+        </li>)}</ul>}
+        <details><summary>Редактировать контакты</summary>
         <form onSubmit={event => {
           event.preventDefault();
           const fields = Object.fromEntries(new FormData(event.currentTarget));
-          void run(() => save({ ...fields, action: "profile" }));
+          void run(() => save({ ...fields, contacts: people, action: "profile" }));
         }}>
           <label className="fa-field-label">Имя<input name="name" required maxLength={200} defaultValue={customer.name} /></label>
           <label className="fa-field-label">Почта<input name="email" type="email" defaultValue={customer.email} /></label>
           <label className="fa-field-label">Телефон<input name="phone" type="tel" defaultValue={customer.phone} /></label>
+          {people.map((person, index) => <fieldset className="customer-contact-edit" key={index}>
+            <legend>Контакт {index + 1}</legend>
+            {([["name","Имя контакта"],["role","Роль контакта"],["email","Почта контакта"],["phone","Телефон контакта"]] as const).map(([key,label]) =>
+              <label className="fa-field-label" key={key}>{label}<input type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={person[key]}
+                onChange={event => setPeople(prev => prev.map((row,i) => i === index ? {...row,[key]:event.target.value} : row))} /></label>)}
+            <button type="button" className="fa-outline-button" onClick={() => setPeople(prev => prev.filter((_,i) => i !== index))}>Убрать контакт {index + 1}</button>
+          </fieldset>)}
+          <button type="button" className="fa-outline-button" disabled={people.length >= 20} onClick={() => setPeople(prev => [...prev,blankContact()])}>Добавить контакт</button>
           <button className="fa-outline-button" disabled={busy}>Сохранить контакты</button>
         </form>
+        </details>
+        <h3>История переписки и договорённостей</h3>
+        <div className="customer-history-switch" role="group" aria-label="Источники истории">
+          {([["events","Хронология"],["mail","Почта"],["telegram","Telegram"]] as const).map(([key,label]) =>
+            <button key={key} type="button" className="fa-outline-button" aria-pressed={historyView === key} onClick={() => setHistoryView(key)}>{label}</button>)}
+        </div>
+        {historyView === "events" && <details><summary>Добавить событие или заметку</summary>
+          <form onSubmit={event => {
+            event.preventDefault(); const form = event.currentTarget;
+            const fields = Object.fromEntries(new FormData(form));
+            void run(async () => { await save({ action:"event", event:fields }); form.reset(); });
+          }}>
+            <label className="fa-field-label">Дата события<input name="date" type="date" required /></label>
+            <label className="fa-field-label">Название события<input name="subject" required maxLength={250} /></label>
+            <label className="fa-field-label">Что произошло<textarea name="body" required rows={3} maxLength={4000} /></label>
+            <label className="fa-field-label">Ссылка на письмо (необязательно)<input name="link" type="url" /></label>
+            <button className="fa-primary" disabled={busy}>Сохранить событие</button>
+          </form>
+        </details>}
+        {historyView === "mail" && <div className="customer-mail-actions">
+          {!!primaryAddress && <a href={`https://mail.yandex.ru/#/search?request=${encodeURIComponent(primaryAddress)}`} target="_blank" rel="noreferrer">Искать переписку в Яндекс Почте ↗</a>}
+          <button type="button" className="fa-outline-button" onClick={() => refreshMail(n => n + 1)}>Обновить почту</button>
+          {mailError ? <p role="status">{mailError}</p> : !mail ? <p role="status">Загружаем письма…</p>
+            : mail.state === "not-connected" ? <p>Почта не подключена в админке. Хронология доступна отдельно.</p>
+            : mail.state === "no-address" ? <p>Добавьте адрес клиента.</p>
+            : mail.state === "inbox-only" ? <p>Доступны входящие. Папка отправленных не распознана.</p> : null}
+        </div>}
+        {historyView === "telegram" && historyError && <p className="fa-error" role="alert">{historyError}</p>}
+        {entries.length ? <ol className="customer-timeline">{entries.map(entry => <li key={entry.id}>
+          <small>{("dateOnly" in entry && entry.dateOnly) ? new Date(entry.timestamp + "T12:00:00").toLocaleDateString("ru-RU") : new Date(entry.timestamp).toLocaleString("ru-RU")}{entry.sender ? ` · ${entry.sender}` : ""}</small>
+          <h4>{entry.subject}</h4>
+          <p>{entry.body}</p>
+          {"link" in entry && typeof entry.link === "string" && entry.link.startsWith("https://mail.yandex.ru/") && <a href={entry.link} target="_blank" rel="noreferrer">Открыть письмо ↗</a>}
+        </li>)}</ol> : historyView === "events" || (historyView === "mail" && mail?.state === "ready") ? <p className="fa-helper">Записей пока нет.</p> : null}
         <h3>Заказы</h3>
-        {linkedOrders.map(order => <p key={order.id}><button className="fa-outline-button" type="button" onClick={() => openOrder(order.id)}>{label(order)}</button></p>)}
+        {linkedOrders.map(order => <p key={order.id}>{order.projectId
+          ? <a className="fa-outline-button" href={`/admin?project=${encodeURIComponent(order.projectId)}`}>{label(order)}</a>
+          : <button className="fa-outline-button" type="button" onClick={() => openOrder(order.id)}>{label(order)}</button>}</p>)}
         <form onSubmit={event => {
           event.preventDefault();
           const value = new FormData(event.currentTarget).get("order");
@@ -142,22 +236,6 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
           </select></label>
           <button className="fa-outline-button" disabled={busy}>Связать с клиентом</button>
         </form> : <p>В подключённой CRM пока нет диалогов Telegram.</p>)}
-        <h3>История</h3>
-        <form onSubmit={event => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const value = new FormData(form).get("note");
-          void run(async () => { await save({ action: "note", value }); form.reset(); });
-        }}>
-          <label className="fa-field-label">Заметка<textarea name="note" rows={3} required maxLength={4000} /></label>
-          <button className="fa-primary" disabled={busy}>Добавить заметку</button>
-        </form>
-        {historyError && <p className="fa-error" role="alert">{historyError}</p>}
-        {history.map(entry => <article key={entry.id} style={{ marginTop: 16, overflowWrap: "anywhere" }}>
-          <small>{new Date(entry.timestamp).toLocaleString("ru-RU")}{'sender' in entry && entry.sender ? ` · ${entry.sender}` : ""}</small>
-          <h4>{entry.subject}</h4>
-          <p style={{ whiteSpace: "pre-wrap" }}>{entry.body}</p>
-        </article>)}
       </section>}
     </div>
   </>;
