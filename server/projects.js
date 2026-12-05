@@ -53,6 +53,7 @@ function entries(rows, kind) {
     date: date(row?.date),
     amount: amount(row?.amount, 1),
     ...(row?.syncSource === "crm" ? { syncSource: "crm" } : {}),
+    ...(kind === "Покупка" && row?.excludeFromPayroll === true ? { excludeFromPayroll: true } : {}),
   }));
 }
 
@@ -107,6 +108,10 @@ function projectFields(body, existing) {
     throw new ProjectError(400, "Срок проекта должен быть не раньше даты начала.");
   }
   const contacts = projectContacts(body, existing);
+  const payrollMasters = body.payrollMasters === undefined ? existing?.payrollMasters ?? null : body.payrollMasters;
+  if (payrollMasters !== null && (!Number.isInteger(payrollMasters) || payrollMasters < 0 || payrollMasters > 100)) {
+    throw new ProjectError(400, "Число мастеров должно быть целым от 0 до 100.");
+  }
   const waybill = normalizeWaybill(field(body.waybill === undefined ? existing?.waybill ?? "" : body.waybill, 64, "Номер накладной"));
   if (waybill && !validWaybill(waybill)) throw new ProjectError(400, "Проверьте номер накладной.");
   return {
@@ -123,6 +128,7 @@ function projectFields(body, existing) {
     price: body.price === null ? null : amount(body.price),
     expenses: entries(body.expenses, "Покупка"),
     payments: entries(body.payments, "Оплата"),
+    payrollMasters,
   };
 }
 

@@ -28,7 +28,7 @@ type ProjectStatus = keyof typeof projectStatuses;
 type StepStatus = keyof typeof stepStatuses;
 type Step = { name: string; status: StepStatus; notes: string };
 type DraftStep = Step & { key: string };
-type Entry = { label: string; date: string; amount: number; syncSource?: "crm" };
+type Entry = { label: string; date: string; amount: number; syncSource?: "crm"; excludeFromPayroll?: boolean };
 type Contact = { name: string; details: string };
 type DraftContact = Contact & { key: string };
 type ProjectFields = {
@@ -47,11 +47,12 @@ type ProjectFields = {
   price: number | null;
   expenses: Entry[];
   payments: Entry[];
+  payrollMasters?: number | null;
 };
 type DocumentFile = { id: string; name: string; size: number; createdAt?: string };
 export type Project = ProjectFields & { id: string; revision: number; documents: DocumentFile[]; crmDealId?: string; crmSync?: { state: string; message?: string; at?: string } };
 type DraftEntry = Omit<Entry, "amount"> & { amount: string; key: string };
-type Draft = Omit<ProjectFields, "status" | "notes" | "steps" | "contacts" | "budget" | "price" | "expenses" | "payments" | "shipmentDate" | "waybill"> & {
+type Draft = Omit<ProjectFields, "status" | "notes" | "steps" | "contacts" | "budget" | "price" | "expenses" | "payments" | "shipmentDate" | "waybill" | "payrollMasters"> & {
   orderId: string;
   status: ProjectStatus;
   notes: string;
@@ -61,6 +62,7 @@ type Draft = Omit<ProjectFields, "status" | "notes" | "steps" | "contacts" | "bu
   price: string;
   expenses: DraftEntry[];
   payments: DraftEntry[];
+  payrollMasters: string;
   shipmentDate: string;
   waybill: string;
 };
@@ -95,6 +97,7 @@ function toDraft(project?: Project): Draft {
     price: project?.price != null ? String(project.price / 100) : "",
     expenses: rows(project?.expenses ?? []),
     payments: rows(project?.payments ?? []),
+    payrollMasters: project?.payrollMasters == null ? "" : String(project.payrollMasters),
   };
 }
 
@@ -152,6 +155,51 @@ function EntryHistory({ title, entries }: { title: string; entries: Entry[] }) {
   </details>;
 }
 
+// All inputs and outputs of the payroll calculator are in kopecks.
+export function projectPayroll(received: number, expenses: number, masters: number | null) {
+  const balance = received - expenses;
+  const base = Math.max(0, balance);
+  const manager = Math.round(base * 35 / 100);
+  const eachMaster = Math.round(base * 15 / 100);
+  const credit = Math.round(base * 15 / 100);
+  const overhead = 1_000_000;
+  const team = masters === null ? null : masters * eachMaster;
+  return {
+    balance, base, manager, eachMaster, credit, overhead, team,
+    totalPercent: masters === null ? null : 50 + masters * 15,
+    left: team === null ? null : balance - manager - team - credit - overhead,
+  };
+}
+
+function PayrollCard({ received, expenses, masters, onMastersChange }: {
+  received: number; expenses: number; masters: string; onMastersChange?: (value: string) => void;
+}) {
+  const count = /^\d+$/.test(masters) && Number(masters) <= 100 ? Number(masters) : null;
+  const view = projectPayroll(received, expenses, count);
+  return <section className="fa-card project-card project-wide-field" aria-label="Зарплаты">
+    <h2>Зарплаты</h2>
+    <p className="project-muted">База = фактические оплаты от клиента минус внесённые расходы по проекту. Сумма договора и прогноз в расчёт не входят. При изменении оплат или расходов суммы пересчитываются сразу.</p>
+    {onMastersChange && <Field label="Количество мастеров на этом заказе">
+      <input type="number" min={0} max={100} step={1} value={masters}
+        onChange={(event) => onMastersChange(event.target.value)} />
+    </Field>}
+    <dl className="project-summary-details">
+      <div><dt>Фактические поступления</dt><dd>{money(received)}</dd></div>
+      <div><dt>Расходы, вычитаемые из базы</dt><dd>{money(expenses)}</dd></div>
+      <div><dt>База для долей</dt><dd>{money(view.base)}</dd></div>
+      <div><dt>Менеджеру · 35%</dt><dd>{money(view.manager)}</dd></div>
+      <div><dt>Каждому мастеру · 15%</dt><dd>{money(view.eachMaster)}</dd></div>
+      <div><dt>Всем мастерам{count !== null ? ` (${count})` : ""}</dt><dd>{view.team === null ? "Укажите число мастеров" : money(view.team)}</dd></div>
+      <div><dt>На кредитное плечо компании · 15%</dt><dd>{money(view.credit)}</dd></div>
+      <div><dt>Реклама и серверы · резерв на заказ отдельно от базы</dt><dd>{money(view.overhead)}</dd></div>
+      <div><dt>Остаток после долей и резерва</dt><dd>{view.left === null ? "—" : money(view.left)}</dd></div>
+    </dl>
+    {view.totalPercent !== null && view.totalPercent > 100 && <p className="fa-error" role="alert">Доли дают {view.totalPercent}% базы. Такой расчёт нельзя использовать для выплат без изменения условий.</p>}
+    {view.base === 0 && <p className="project-muted">Нет положительного остатка для расчёта долей.</p>}
+    <p className="project-muted">Это расчёт, не начисление и не перевод. Процентные выплаты и отчисления, внесённые отдельно в расходы, можно исключить из базы, чтобы не вычитать их повторно.</p>
+  </section>;
+}
+
 function ProjectSummary({ project, orders, token, busy, download }: {
   project: Project; orders: ProjectOrder[]; token: string; busy: boolean; download: (file: DocumentFile) => void;
 }) {
@@ -194,6 +242,9 @@ function ProjectSummary({ project, orders, token, busy, download }: {
       </section>
       <EntryHistory title="Покупки и расходы" entries={project.expenses} />
       <EntryHistory title="Оплаты от клиента" entries={project.payments} />
+      <PayrollCard received={project.payments.reduce((total, entry) => total + entry.amount, 0)}
+        expenses={project.expenses.filter((entry) => !entry.excludeFromPayroll).reduce((total, entry) => total + entry.amount, 0)}
+        masters={project.payrollMasters == null ? "" : String(project.payrollMasters)} />
       <section className="fa-card project-card project-wide-field">
         <h2>Документы</h2>
         {project.documents.length ? <ul className="project-summary-rows">{project.documents.map((file) => <li key={file.id}>
@@ -296,6 +347,11 @@ function Entries({ kind, entries, onChange }: {
         onClick={() => onChange(entries.filter((item) => item.key !== entry.key))}>
         <Trash2 size={16} />
       </button>
+      {expenses && <label className="project-wide-field">
+        <input type="checkbox" checked={entry.excludeFromPayroll === true}
+          onChange={(event) => update(entry.key, { excludeFromPayroll: event.target.checked })} />
+        {" "}Не вычитать из базы зарплат (уже учтённые доли или резервы)
+      </label>}
     </div>)}
   </section>;
 }
@@ -480,8 +536,8 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!draft || busy) return;
-    const serializeRows = (rows: DraftEntry[]) => rows.map(({ label, date, amount, syncSource }) => ({
-      label, date, amount: kopecks(amount), ...(syncSource ? { syncSource } : {}),
+    const serializeRows = (rows: DraftEntry[]) => rows.map(({ label, date, amount, syncSource, excludeFromPayroll }) => ({
+      label, date, amount: kopecks(amount), ...(syncSource ? { syncSource } : {}), ...(excludeFromPayroll ? { excludeFromPayroll } : {}),
     }));
     const payload = {
       ...draft,
@@ -493,6 +549,7 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
       price: draft.price.trim() ? kopecks(draft.price) : null,
       expenses: serializeRows(draft.expenses),
       payments: serializeRows(draft.payments),
+      payrollMasters: draft.payrollMasters.trim() ? Number(draft.payrollMasters) : null,
       revision: selected?.revision,
       requestId: selected ? undefined : creationId.current,
     };
@@ -721,6 +778,8 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
           </section>
           <Entries kind="expenses" entries={draft.expenses} onChange={(expenses) => edit({ expenses })} />
           <Entries kind="payments" entries={draft.payments} onChange={(payments) => edit({ payments })} />
+          <PayrollCard received={sum(draft.payments)} expenses={sum(draft.expenses.filter((entry) => !entry.excludeFromPayroll))}
+            masters={draft.payrollMasters} onMastersChange={(payrollMasters) => edit({ payrollMasters })} />
           <section className="fa-card project-card">
             <div className="project-card-head">
               <h2>Документы</h2>
