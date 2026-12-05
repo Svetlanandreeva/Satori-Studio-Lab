@@ -5,6 +5,7 @@ import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
 import AdminCostCalculator from "./AdminCostCalculator";
 import AdminCustomers from "./AdminCustomers";
+import AdminManager from "./AdminManager";
 import AdminMailInbox from "./AdminMailInbox";
 import "./AdminLeadsToolbar.css";
 import AdminAdvertisingCabinet from "./AdminAdvertisingCabinet";
@@ -12,7 +13,7 @@ import AdminSettings from "./AdminSettings";
 import {
   ArrowLeft, BarChart3, ChevronDown, Copy, ExternalLink, Home, Inbox, LogOut, Menu,
   PackageSearch, Pencil, Plus, Save, Search, Tag, Trash2, Upload, X,
-  ClipboardList, FolderOpen, LayoutDashboard, Settings, Image as ImageIcon, Film, Check, Mail, Users, Calculator,
+  ClipboardList, FolderOpen, LayoutDashboard, Settings, Image as ImageIcon, Film, Check, Mail, Users, Calculator, CalendarClock,
 } from "lucide-react";
 
 const TOKEN_KEY = "satori_admin_token";
@@ -20,7 +21,7 @@ const CATEGORIES = ["Декор", "Лампы", "Украшения"];
 const FULFILLMENT_STATUSES = ["Новый", "В работе", "Собран", "Отправлен клиенту", "Выполнен", "Отменён"];
 const LEAD_STATUSES = ["Новая", "Связаться", "В работе", "Ожидаем ответ", "Завершена", "Отказ"] as const;
 
-type AdminTab = "cost" | "customers" | "mail" | "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
+type AdminTab = "manager" | "cost" | "customers" | "mail" | "advertising" | "settings" | "overview" | "orders" | "leads" | "projects" | "portfolio" | "products" | "home" | "promocodes";
 type HeroSlide = { type: "image" | "video"; url: string };
 type GalleryItem = { id: string; url: string };
 
@@ -163,7 +164,12 @@ function ProductEditor({ initial, token, onCancel, onSaved, onDelete }: {
 }
 
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
-  const [tab,setTab]=useState<AdminTab>(()=>new URLSearchParams(window.location.search).get("settings") === "crm" ? "settings" : (new URLSearchParams(window.location.search).get("project") || new URLSearchParams(window.location.search).get("section") === "projects") ? "projects" : "overview"); const [mobileMenu,setMobileMenu]=useState(false);
+  const [tab,setTab]=useState<AdminTab>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("settings") === "crm") return "settings";
+    if (params.get("project") || params.get("section") === "projects") return "projects";
+    return params.get("section") === "manager" ? "manager" : "overview";
+  }); const [mobileMenu,setMobileMenu]=useState(false);
   const [products,setProducts]=useState<Product[]>([]); const [orders,setOrders]=useState<Order[]>([]); const [leads,setLeads]=useState<Lead[]>([]);
   const [gallery,setGallery]=useState<GalleryItem[]>([]); const [hero,setHero]=useState<{type?:string|null;url?:string|null;slides?:HeroSlide[]}>({slides:[]}); const [promos,setPromos]=useState<Promo[]>([]);
   const [loading,setLoading]=useState(true); const [error,setError]=useState(""); const [editing,setEditing]=useState<Product|"new"|null>(null);
@@ -192,7 +198,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   async function saveProduct(data:Partial<Product>, current:Product|"new"){const url=current==="new"?"/api/admin/products":`/api/admin/products/${current.id}`;const res=await fetch(url,{method:current==="new"?"POST":"PUT",headers:auth,body:JSON.stringify(data)});if(authFail(res))return;if(!res.ok)throw new Error("Не удалось сохранить товар");await reload();setEditing(null);}
   async function deleteProduct(p:Product){if(!confirm(`Удалить «${p.name}»?`))return;const res=await fetch(`/api/admin/products/${p.id}`,{method:"DELETE",headers:auth});if(authFail(res))return;await reload();setEditing(null);}
 
-  const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["mail","Почта",Mail],["orders","Заказы",ClipboardList],["customers","Клиенты",Users],["projects","Проекты",FolderOpen],["cost","Себестоимость",Calculator],["advertising","Реклама",BarChart3],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
+  const nav:[AdminTab,string,any][]=[["overview","Дашборд",LayoutDashboard],["leads","Заявки",Inbox],["mail","Почта",Mail],["orders","Заказы",ClipboardList],["customers","Клиенты",Users],["manager","Менеджер",CalendarClock],["projects","Проекты",FolderOpen],["cost","Себестоимость",Calculator],["advertising","Реклама",BarChart3],["products","Товары",PackageSearch],["home","Главная",Home],["promocodes","Промокоды",Tag],["settings","Настройки",Settings]];
   const newOrders=orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length;
   const unread=leads.filter(l=>!l.read&&!l.isSpam&&!l.convertedCustomerId).length;
   const countFor=(t:AdminTab)=>t==="orders"?orders.length:t==="leads"?unread:t==="products"?products.length:t==="promocodes"?promos.filter(p=>p.active).length:0;
@@ -217,6 +223,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   return <div className="admin-figma"><Shell tab={tab} nav={nav} countFor={countFor} go={go} onLogout={onLogout} mobileMenu={mobileMenu} setMobileMenu={setMobileMenu}>
     {loading?<div className="fa-loading">Загрузка…</div>:<>{error&&<div className="fa-error">{error}</div>}
       {tab==="orders"&&<OrdersPage orders={orders} selectedId={selectedOrder} setSelectedId={setSelectedOrder} search={orderSearch} setSearch={setOrderSearch} token={token} onChanged={reload}/>} 
+      {tab==="manager"&&<AdminManager token={token}/>}
       {tab==="advertising"&&<AdminAdvertisingCabinet/>}
       {tab==="settings"&&<AdminSettings token={token}/>}
       {tab==="overview"&&<AdminOverview token={token} unread={unread} newOrders={newOrders} go={go} openProject={(id)=>go("projects",id)} openSettings={()=>go("settings")}/>}

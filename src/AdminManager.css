@@ -1,0 +1,31 @@
+.admin-figma .manager-queue { display: grid; gap: 16px; min-width: 0; }
+.admin-figma .manager-queue .fa-page-head { margin: 0; flex-wrap: wrap; gap: 12px; }
+.admin-figma .manager-queue :is(.fa-primary,.fa-outline-button) { min-height: 42px; white-space: normal; }
+.admin-figma .manager-summary { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-figma .manager-summary span { display: inline-flex; gap: 6px; align-items: center; padding: 8px 12px; border-radius: 12px; background: #e8eef5; color: #233750; }
+.admin-figma .manager-editor { display: grid; gap: 14px; padding: 16px; }
+.admin-figma .manager-editor :is(h2,p), .admin-figma .manager-row :is(h2,p) { margin: 0; }
+.admin-figma .manager-editor h2, .admin-figma .manager-row h2 { font-size: 17px; }
+.admin-figma .manager-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.admin-figma .manager-wide { grid-column: 1 / -1; }
+.admin-figma .manager-editor-grid label, .admin-figma .manager-filters label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; min-width: 0; }
+.admin-figma .manager-queue :is(input,textarea,select) { width: 100%; min-width: 0; min-height: 42px; padding: 8px 10px; font: inherit; border: 1px solid #aebaca; border-radius: 9px; color: #152840; background: #fff; }
+.admin-figma .manager-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.admin-figma .manager-delete { color: #8d2431; margin-right: auto; }
+.admin-figma .manager-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr); align-items: end; gap: 10px; }
+.admin-figma .manager-filters label:first-child { position: relative; }
+.admin-figma .manager-filters label:first-child svg { position: absolute; top: 13px; left: 10px; }
+.admin-figma .manager-filters label:first-child input { padding-left: 32px; }
+.admin-figma .manager-list { padding: 0; margin: 0; list-style: none; display: grid; gap: 10px; }
+.admin-figma .manager-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 15px; overflow-wrap: anywhere; }
+.admin-figma .manager-row > div { display: grid; gap: 6px; align-content: start; }
+.admin-figma .manager-row .manager-instruction { white-space: pre-wrap; }
+.admin-figma .manager-row-side { justify-items: end; text-align: right; }
+.admin-figma .manager-row a { display: inline-flex; align-items: center; gap: 5px; color: #174875; text-decoration: underline; }
+.admin-figma .manager-due { color: #8d2431; font-weight: 650; }
+.admin-figma .manager-empty { margin: 0; padding: 20px; }
+@media (max-width: 600px) {
+  .admin-figma .manager-editor-grid, .admin-figma .manager-filters, .admin-figma .manager-row { grid-template-columns: 1fr; }
+  .admin-figma .manager-row-side { justify-items: start; text-align: left; }
+  .admin-figma .manager-queue :is(input,select,textarea) { font-size: 16px; }
+}

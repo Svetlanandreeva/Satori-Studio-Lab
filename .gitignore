@@ -7,3 +7,7 @@ server/data/promocodes.json
 server/uploads
 .context/
 server/data/crm-connection.json
+
+# Private manager follow-up queue
+server/data/admin-manager.json
+server/data/admin-manager.json.*.tmp
