@@ -1,3 +1,4 @@
+import { adminDateKey } from "./adminDate.mjs";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { CalendarClock, ExternalLink, Plus, Search } from "lucide-react";
@@ -15,7 +16,7 @@ type Filter = "active" | "due" | State;
 const blank: Draft = { title: "", contact: "", instruction: "", source: "", sourceUrl: "", dueDate: "", status: "write", channel: "other" };
 const API = "/api/admin/manager";
 const filters: Record<Filter, string> = { active: "Открытые", due: "Пора связаться", write: "Написать", clarify: "Уточнить", pause: "Пауза", done: "Готово" };
-const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yekaterinburg", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const today = adminDateKey;
 const displayDate = (date: string) => date ? new Date(date + "T00:00:00Z").toLocaleDateString("ru-RU", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }) : "Без даты";
 const draftFor = (row: Row): Draft => ({ title: row.title, contact: row.contact, instruction: row.instruction, source: row.source, sourceUrl: row.sourceUrl, dueDate: row.dueDate, status: row.status, channel: row.channel });
 

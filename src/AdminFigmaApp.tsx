@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { createPortal } from "react-dom";
 import PortfolioAdminPage from "./PortfolioAdminPage";
@@ -277,9 +277,30 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
 }
 
 function Shell({tab,nav,countFor,go,onLogout,mobileMenu,setMobileMenu,children}:{tab:AdminTab;nav:[AdminTab,string,any][];countFor:(t:AdminTab)=>number;go:(t:AdminTab)=>void;onLogout:()=>void;mobileMenu:boolean;setMobileMenu:(v:boolean)=>void;children:React.ReactNode}){
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  const mobileClose = useRef<HTMLButtonElement>(null);
+  function closeMenu() {
+    setMobileMenu(false);
+    menuToggle.current?.focus();
+  }
+  useEffect(() => {
+    if (!mobileMenu) return;
+    mobileClose.current?.focus();
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenu(false);
+        menuToggle.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [mobileMenu, setMobileMenu]);
   return <div className="fa-shell">
+    {mobileMenu && <button className="fa-mobile-scrim" type="button" tabIndex={-1} onClick={closeMenu} aria-label="Закрыть боковое меню"/>}
     <aside className={`fa-sidebar ${mobileMenu ? "is-open" : ""}`} id="admin-sidebar">
-      <div><div className="fa-brand">SATORI</div><div className="fa-kicker">LAB / ADMIN</div></div>
+      <div className="fa-sidebar-brand"><div><div className="fa-brand">SATORI</div><div className="fa-kicker">LAB / ADMIN</div></div>
+        <button ref={mobileClose} className="fa-mobile-menu-close" type="button" aria-label="Закрыть меню" onClick={closeMenu}><X size={20}/></button>
+      </div>
       <nav aria-label="Разделы админки">{nav.map(([id, label, Icon]) =>
         <button type="button" key={id} className={tab === id ? "active" : ""} aria-current={tab === id || undefined} onClick={() => go(id)}>
           <Icon size={15} /><span>{label}</span>{countFor(id) > 0 && <b>{countFor(id)}</b>}
@@ -297,7 +318,7 @@ function Shell({tab,nav,countFor,go,onLogout,mobileMenu,setMobileMenu,children}:
     <div className="fa-work">
       <header className="fa-top"><span>SATORI / Управление</span><a href="/" target="_blank" rel="noreferrer">Витрина <ExternalLink size={12} /></a></header>
       <header className="fa-mobile-head">
-        <button type="button" onClick={() => setMobileMenu(!mobileMenu)} aria-controls="admin-sidebar" aria-expanded={mobileMenu} aria-label={mobileMenu ? "Закрыть меню" : "Открыть меню"}>{mobileMenu ? <X /> : <Menu />}</button>
+        <button ref={menuToggle} type="button" onClick={() => setMobileMenu(!mobileMenu)} aria-controls="admin-sidebar" aria-expanded={mobileMenu} aria-label={mobileMenu ? "Закрыть меню" : "Открыть меню"}>{mobileMenu ? <X /> : <Menu />}</button>
         <b>SATORI LAB / ADMIN</b><i>S</i>
       </header>
       <main>{children}</main>
@@ -665,7 +686,7 @@ function LeadReference({ lead }: { lead: Lead }) {
 }
 
 function ProductsPage({products,search,setSearch,category,setCategory,onEdit}:{products:Product[];search:string;setSearch:(x:string)=>void;category:string;setCategory:(x:string)=>void;onEdit:(p:Product|"new")=>void}){
-  const list=products.filter(p=>(category==="Все"||p.category===category)&&`${p.name} ${p.nameEn||""}`.toLowerCase().includes(search.toLowerCase())); return <><div className="fa-page-head"><div><h1>Товары</h1><p>Каталог, цены, наличие и карточки изделий.</p></div><button className="fa-primary" onClick={()=>onEdit("new")}><Plus size={14}/> Добавить товар</button></div><div className="fa-toolbar"><label><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Поиск по названию"/></label><div className="fa-chips">{["Все",...CATEGORIES,"Лимит"].map(c=><button key={c} className={category===c?"active":""} onClick={()=>setCategory(c)}>{c}</button>)}</div></div><section className="fa-card fa-table-card"><div className="fa-table-wrap"><table><thead><tr><th>ФОТО</th><th>ТОВАР</th><th>КАТЕГОРИЯ</th><th>ЦЕНА</th><th>НАЛИЧИЕ</th><th>БЕЙДЖ</th><th>ОБНОВЛЕНО</th><th></th></tr></thead><tbody>{list.map(p=><tr key={p.id}><td><img className="fa-product-mini" src={p.img}/></td><td><b>{p.name}</b><small>{p.nameEn}</small></td><td>{p.category}</td><td><b>{fmtMoney(p.price)}</b></td><td><Badge tone={p.inStock?"green":"sand"}>{p.inStock?"В наличии":p.lead||"Под заказ"}</Badge></td><td>{p.badge?<Badge tone="neutral">{p.badge}</Badge>:"—"}</td><td>{p.createdAt?new Date(p.createdAt).toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</td><td><button className="fa-outline-button fa-small" onClick={()=>onEdit(p)}><Pencil size={13}/> Изменить</button></td></tr>)}</tbody></table></div><div className="fa-table-foot"><span>{products.length} товаров</span><span>Изменения карточки сразу попадают в витрину.</span></div></section></>;
+  const list=products.filter(p=>(category==="Все"||p.category===category)&&`${p.name} ${p.nameEn||""}`.toLowerCase().includes(search.toLowerCase())); return <><div className="fa-page-head"><div><h1>Товары</h1><p>Каталог, цены, наличие и карточки изделий.</p></div><button className="fa-primary" onClick={()=>onEdit("new")}><Plus size={14}/> Добавить товар</button></div><div className="fa-toolbar"><label><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Поиск по названию"/></label><div className="fa-chips">{["Все",...CATEGORIES,"Лимит"].map(c=><button key={c} className={category===c?"active":""} onClick={()=>setCategory(c)}>{c}</button>)}</div></div><section className="fa-card fa-table-card fa-products-table"><div className="fa-table-wrap"><table><thead><tr><th>ФОТО</th><th>ТОВАР</th><th>КАТЕГОРИЯ</th><th>ЦЕНА</th><th>НАЛИЧИЕ</th><th>БЕЙДЖ</th><th>ОБНОВЛЕНО</th><th></th></tr></thead><tbody>{list.map(p=><tr key={p.id}><td>{p.img && <img className="fa-product-mini" src={p.img} alt="" />}</td><td><b>{p.name}</b><small>{p.nameEn}</small></td><td data-label="Категория">{p.category}</td><td data-label="Цена"><b>{fmtMoney(p.price)}</b></td><td data-label="Наличие"><Badge tone={p.inStock?"green":"sand"}>{p.inStock?"В наличии":p.lead||"Под заказ"}</Badge></td><td data-label="Бейдж">{p.badge?<Badge tone="neutral">{p.badge}</Badge>:"—"}</td><td data-label="Обновлено">{p.createdAt?new Date(p.createdAt).toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</td><td><button className="fa-outline-button fa-small" onClick={()=>onEdit(p)}><Pencil size={13}/> Изменить</button></td></tr>)}</tbody></table></div><div className="fa-table-foot"><span>{products.length} товаров</span><span>Изменения карточки сразу попадают в витрину.</span></div></section></>;
 }
 
 function HomePage({hero,gallery,token,onChanged,onPromos}:{hero:{type?:string|null;url?:string|null;slides?:HeroSlide[]};gallery:GalleryItem[];token:string;onChanged:()=>void;onPromos:()=>void}){

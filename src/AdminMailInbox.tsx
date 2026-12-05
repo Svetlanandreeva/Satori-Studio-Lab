@@ -110,7 +110,7 @@ export default function AdminMailInbox({ token, statuses, orders, onOpenLead, on
   }
 
   const showConnection = editing || inbox?.connected === false;
-  return <section className="fa-card" style={{ padding: 18, marginBottom: 16 }} aria-labelledby="admin-mail-title">
+  return <section className="fa-card fa-mail-workspace" aria-labelledby="admin-mail-title">
     <header className="fa-page-head">
       <div><h2 id="admin-mail-title"><Mail size={18} /> Яндекс Почта</h2>{inbox?.email && <p>{inbox.email}</p>}</div>
       <div className="fa-actions">

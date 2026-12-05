@@ -1,9 +1,10 @@
+import { adminDateKey } from "./adminDate.mjs";
 import { useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Project } from "./AdminProjectsPage";
 
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
-const todayKey = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Yekaterinburg" });
+const todayKey = adminDateKey;
 const monthLabel = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
 const dayLabel = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "UTC" });
 const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];

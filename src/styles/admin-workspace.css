@@ -465,3 +465,118 @@
     padding-bottom: calc(var(--fa-bottom-nav-height) + max(6px, env(safe-area-inset-bottom, 0px)));
   }
 }
+
+/* CRM layout: avoid tiny floating actions and horizontal page scrolling on phones. */
+.admin-figma .fa-sidebar-brand { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.admin-figma :is(.fa-mobile-menu-close,.fa-mobile-scrim) { display: none; }
+.admin-figma .fa-mail-workspace { min-width: 0; padding: 18px; margin-bottom: 16px; }
+.admin-figma .fa-mail-workspace :is(h2,h3,p) { overflow-wrap: anywhere; }
+.admin-figma .fa-mail-workspace .fa-detail { min-width: 0; }
+.admin-figma .fa-order-direct :is(h2,h3,p) { overflow-wrap: anywhere; }
+.admin-figma .fa-page-head > div { min-width: 0; }
+.admin-figma :is(.fa-page-head h1,.fa-card-title h2,.fa-detail h2,.projects-list h2) { overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .admin-figma .fa-work { min-width: 0; }
+  .admin-figma .fa-mobile-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 75;
+    background: rgb(15 28 49 / 40%);
+    border: 0;
+    padding: 0;
+  }
+  .admin-figma .fa-mobile-menu-close {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    min-height: 44px;
+    border: 1px solid #4e6283;
+    border-radius: 12px;
+    background: transparent;
+    color: #fff;
+  }
+  .admin-figma .fa-sidebar.is-open { left: max(8px, env(safe-area-inset-left, 0px)); top: max(8px, env(safe-area-inset-top, 0px)); }
+  .admin-figma .fa-sidebar nav { margin-top: 22px; }
+  .admin-figma .fa-sidebar nav button { min-height: 44px; }
+  .admin-figma .fa-page-head { flex-wrap: wrap; gap: 10px; }
+  .admin-figma .fa-page-head h1 { font-size: clamp(25px, 6vw, 34px); line-height: 1.2; }
+  .admin-figma .fa-page-head > .fa-primary:not(.fa-desktop-save) {
+    position: static;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding: 7px 14px;
+    font-size: 13px;
+    border-radius: 14px;
+    white-space: normal;
+    text-align: left;
+    box-shadow: none;
+  }
+  .admin-figma :is(.fa-work .fa-outline-button,.fa-work .fa-primary) {
+    max-width: 100%;
+    white-space: normal;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .admin-figma .fa-work :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { min-width: 0; max-width: 100%; font-size: 16px; }
+  .admin-figma :is(.fa-stats,.fa-promo-stats) {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    overflow: visible;
+    gap: 8px;
+    margin: 0 0 16px;
+    padding: 0;
+  }
+  .admin-figma .fa-stat { min-width: 0; min-height: 82px; overflow-wrap: anywhere; }
+  .admin-figma .fa-chips { flex-wrap: wrap; overflow: visible; }
+  .admin-figma .fa-chips button { min-height: 40px; }
+  .admin-figma .fa-mail-workspace { padding: 12px; }
+  .admin-figma .fa-mail-workspace .fa-page-head .fa-actions { margin-top: 0; }
+  .admin-figma .fa-mail-workspace .fa-lead-summary b { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+  .admin-figma .fa-mail-workspace .fa-detail { padding: 12px 0 0; }
+  .admin-figma .fa-mail-workspace .fa-detail > .fa-primary { margin-top: 8px; }
+  .admin-figma .overview-progress-list { grid-template-columns: minmax(0,1fr); }
+  .admin-figma .overview-card-head h2 { min-width: 0; overflow-wrap: anywhere; }
+  .admin-figma .overview-text-button { min-height: 40px; }
+  .admin-figma .fa-crm-summary-head { flex-wrap: wrap; }
+  .admin-figma .fa-crm-summary-table tbody td { min-width: 0; white-space: normal; }
+  .admin-figma .fa-crm-summary-table tbody td:nth-child(6) { min-width: 0; }
+  .admin-figma .fa-crm-summary-table :is(.fa-crm-row-open,.fa-crm-status) { white-space: normal; text-wrap: pretty; }
+  .admin-figma .fa-crm-summary-table .fa-crm-row-open { min-height: 44px; }
+  .admin-figma .fa-order-direct > .fa-detail { margin-inline: 0; padding: 14px; }
+  .admin-figma .fa-order-direct > .fa-detail .fa-detail-title { padding-right: 0; flex-wrap: wrap; }
+  .admin-figma .fa-products-table :is(table,tbody) { display: block; min-width: 0; width: 100%; }
+  .admin-figma .fa-products-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .admin-figma .fa-products-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 5px 10px;
+    padding: 12px;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+  }
+  .admin-figma .fa-products-table td { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .admin-figma .fa-products-table td:nth-child(1) { grid-column: 1; }
+  .admin-figma .fa-products-table td:nth-child(1):empty { display: none; }
+  .admin-figma .fa-products-table td:nth-child(2) { grid-column: 1 / -1; font-size: 14px; }
+  .admin-figma .fa-products-table td[data-label]::before { display: block; content: attr(data-label); color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+  .admin-figma .fa-products-table td:last-child { grid-column: 1 / -1; margin-top: 5px; }
+  .admin-figma .fa-products-table td:last-child button { min-height: 44px; }
+  .admin-figma .fa-products-table .fa-badge { max-width: 100%; min-height: 28px; height: auto; white-space: normal; }
+  .admin-figma .fa-table-foot { flex-wrap: wrap; gap: 6px 12px; }
+}
+
+@media (max-width: 1050px) {
+  .admin-figma .fa-page-head { flex-wrap: wrap; }
+  .admin-figma .fa-page-head > .fa-actions { max-width: 100%; margin-top: 0; }
+  .admin-figma .fa-page-head > .fa-actions > button { max-width: 100%; white-space: normal; }
+}
+
+@media (max-width: 760px) {
+  .admin-figma .fa-sidebar .fa-user { display: grid; padding-top: 12px; }
+  .admin-figma .fa-sidebar .fa-user button { min-height: 44px; }
+  .admin-figma .fa-sidebar .fa-side-extra { margin-top: 20px; padding-block: 14px; }
+}

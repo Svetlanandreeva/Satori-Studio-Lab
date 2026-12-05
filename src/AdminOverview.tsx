@@ -1,3 +1,4 @@
+import { adminDateKey } from "./adminDate.mjs";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CalendarDays, ClipboardList, FileText, FolderOpen, Inbox, Wallet } from "lucide-react";
 import { dateLabel, money, projectStatuses } from "./AdminProjectsPage";
@@ -7,7 +8,6 @@ import type { Project } from "./AdminProjectsPage";
 import "./styles/admin-overview.css";
 
 const zone = "Asia/Yekaterinburg";
-const dateFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short" });
 const headingDate = new Intl.DateTimeFormat("ru-RU", { timeZone: zone, day: "numeric", month: "long", year: "numeric" });
 const dayMs = 86400000;
 type DateRange = 14 | 30;
@@ -126,7 +126,7 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
   }, [token, attempt]);
 
   const now = new Date();
-  const today = dateFormat.format(now);
+  const today = adminDateKey(now);
   const open = (projects ?? []).filter(isOpen);
   const overdue = open.filter((project) => project.dueDate && project.dueDate < today);
   const ordered = [...open].sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999"));
