@@ -356,13 +356,15 @@ function Entries({ kind, entries, onChange }: {
   </section>;
 }
 
-export default function AdminProjectsPage({ token, leads, orders, onOrderChanged, onDirtyChange, initialProjectId }: {
+export default function AdminProjectsPage({ token, leads, orders, onOrderChanged, onDirtyChange, initialProjectId, onOpenProject, onProjectList }: {
   token: string;
   leads: ContactLead[];
   orders: ProjectOrder[];
   onOrderChanged: () => void;
   onDirtyChange: (dirty: boolean) => void;
   initialProjectId?: string;
+  onOpenProject: (id: string) => void;
+  onProjectList: () => void;
 }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [orderOptions, setOrderOptions] = useState<ProjectOrder[]>(orders);
@@ -415,7 +417,7 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
         const project = items.find((item: Project) => item.id === initialProjectId);
         if (!project) throw new Error("Проект не найден.");
         setSelected(project);
-      }
+      } else setSelected(null);
     }).catch((reason: Error) => {
       if (!controller.signal.aborted) setError(reason.message);
     }).finally(() => {
@@ -423,6 +425,18 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
     });
     return () => controller.abort();
   }, [token, reload, initialProjectId]);
+
+  useEffect(() => {
+    setDraft(null);
+    setDirty(false);
+  }, [initialProjectId]);
+
+  function openProject(project: Project) {
+    setSelected(project);
+    setError("");
+    setNotice("");
+    onOpenProject(project.id);
+  }
 
   async function loadOrderOptions() {
     try {
@@ -493,6 +507,7 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
   }
 
   function showList() {
+    onProjectList();
     setSelected(null);
     setDraft(null);
     markDirty(false);
@@ -642,11 +657,7 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
       {view === "list" && <button className="fa-outline-button" type="button" disabled={busy} onClick={() => setReload((id) => id + 1)}>Повторить</button>}
     </div>}
     {notice && <p className="project-notice" role="status">{notice}</p>}
-    {view === "list" && <ProjectCalendar projects={projects} busy={busy} onOpen={(project) => {
-      setSelected(project);
-      setError("");
-      setNotice("");
-    }} />}
+    {view === "list" && <ProjectCalendar projects={projects} busy={busy} onOpen={openProject} />}
     {view === "list" && <section className="fa-card project-card projects-list" aria-label="Список проектов">
         <h2>Все проекты</h2>
         {projects.length === 0 && <p className="project-muted">{busy ? "Загрузка…" : "Проектов пока нет."}</p>}
@@ -656,11 +667,7 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
           const steps = project.steps ?? [];
           const done = steps.filter((step) => step.status === "done").length;
           return <button className="project-list-item" key={project.id} type="button" disabled={busy}
-            onClick={() => {
-              setSelected(project);
-              setError("");
-              setNotice("");
-            }}>
+            onClick={() => openProject(project)}>
             <strong>{project.name}</strong>
             <span className="project-list-work">
               <small className="project-status" data-status={project.status || "unset"}>{projectStatuses[project.status ?? ""]}</small>

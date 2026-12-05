@@ -1,4 +1,5 @@
 import { isCommercialOrderStage } from "../server/crmOrderStages.js";
+import { adminDestination } from "./adminNavigation.mjs";
 
 type SiteOrder = {
   id: string;
@@ -33,13 +34,11 @@ type SummaryRow = {
   status: string;
   code: string;
   crmNumber: string;
-  crmId: string;
   projectId?: string;
   archived?: boolean;
 };
 
 const TOKEN_KEY = "satori_admin_token";
-const CRM_BASE = String((import.meta as any).env?.VITE_CRM_URL || "https://crm.satorilabural.ru").replace(/\/$/, "");
 
 let observer: MutationObserver | null = null;
 let currentPage = "";
@@ -80,10 +79,6 @@ function fallbackNumber(id: string) {
   return `S-${String(id || "").replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 }
 
-function crmUrl(crmId: string) {
-  return `${CRM_BASE}/?deal=${encodeURIComponent(crmId)}`;
-}
-
 async function api<T>(url: string): Promise<T> {
   const token = localStorage.getItem(TOKEN_KEY) || "";
   const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
@@ -94,7 +89,7 @@ async function api<T>(url: string): Promise<T> {
 function getPage() {
   const main = document.querySelector<HTMLElement>(".admin-figma main");
   const title = main?.querySelector(".fa-page-head h1")?.textContent?.trim() || "";
-  if (title === "Заказы") return { main, page: "orders" as const };
+  if (title === "Заказы" && !new URLSearchParams(window.location.search).get("order")) return { main, page: "orders" as const };
   if (title === "Заявки") return { main, page: "leads" as const };
   return { main, page: "" as const };
 }
@@ -112,7 +107,7 @@ function ensureContainer(main: HTMLElement) {
 }
 
 function rowsSignature(rows: SummaryRow[], page: "orders" | "leads") {
-  return JSON.stringify([page, orderView, rows.map((row) => [row.id, row.name, row.date, row.status, row.code, row.crmNumber, row.crmId, row.projectId, row.archived])]);
+  return JSON.stringify([page, orderView, rows.map((row) => [row.id, row.name, row.date, row.status, row.code, row.crmNumber, row.projectId, row.archived])]);
 }
 
 function renderRows(container: HTMLElement, rows: SummaryRow[], page: "orders" | "leads") {
@@ -144,7 +139,7 @@ function renderRows(container: HTMLElement, rows: SummaryRow[], page: "orders" |
             <td data-label="Статус"><span class="fa-crm-status">${esc(row.status)}</span></td>
             <td data-label="Код">${row.code !== "—" ? `<code>${esc(row.code)}</code>` : "—"}</td>
             <td data-label="№ в CRM"><b class="fa-crm-number">${esc(row.crmNumber)}</b></td>
-            <td><a class="fa-crm-row-open" href="${esc(row.projectId ? `/admin?project=${encodeURIComponent(row.projectId)}` : crmUrl(row.crmId))}" ${row.projectId ? "" : 'target="_blank" rel="noreferrer"'}>${row.projectId ? "Открыть проект →" : "Открыть ↗"}</a></td>
+            <td><a class="fa-crm-row-open" href="${esc(adminDestination(row.projectId ? "projects" : "orders", row.projectId || undefined, row.id))}">${row.projectId ? "Открыть проект →" : "Открыть заказ →"}</a></td>
           </tr>`).join("") || `<tr><td colspan="6" class="fa-crm-empty">${page === "orders" ? (orderView === "archive" ? "Архив пока пуст." : "Активных заказов нет.") : "Пока нет записей"}</td></tr>`}</tbody>
       </table>
     </div>`;
@@ -174,7 +169,6 @@ async function loadRows(page: "orders" | "leads") {
       archived: isArchivedOrder(order),
       code: order.promoCode || "—",
       crmNumber: order.crmNumber || fallbackNumber(order.id),
-      crmId: order.crmId || `web:${order.id}`,
     }));
   }
 
@@ -186,7 +180,6 @@ async function loadRows(page: "orders" | "leads") {
     status: lead.crmStatus || "Новый запрос",
     code: "—",
     crmNumber: lead.crmNumber || fallbackNumber(lead.id),
-    crmId: lead.crmId || `lead:${lead.id}`,
   }));
 }
 

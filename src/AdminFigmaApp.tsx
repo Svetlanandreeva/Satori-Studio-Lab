@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import PortfolioAdminPage from "./PortfolioAdminPage";
 import AdminProjectsPage from "./AdminProjectsPage";
 import AdminOverview from "./AdminOverview";
+import { addListBeforeDirectProject, adminDestination, putAdminRoute, readAdminRoute } from "./adminNavigation.mjs";
 import AdminCostCalculator from "./AdminCostCalculator";
 import AdminCustomers from "./AdminCustomers";
 import AdminManager from "./AdminManager";
@@ -165,20 +166,16 @@ function ProductEditor({ initial, token, onCancel, onSaved, onDelete }: {
 }
 
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
-  const [tab,setTab]=useState<AdminTab>(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("settings") === "crm") return "settings";
-    if (params.get("project") || params.get("section") === "projects") return "projects";
-    return params.get("section") === "manager" ? "manager" : "overview";
-  }); const [mobileMenu,setMobileMenu]=useState(false);
+  const [tab,setTab]=useState<AdminTab>(() => readAdminRoute(window.location.search).tab as AdminTab); const [mobileMenu,setMobileMenu]=useState(false);
   const [products,setProducts]=useState<Product[]>([]); const [orders,setOrders]=useState<Order[]>([]); const [leads,setLeads]=useState<Lead[]>([]);
   const [gallery,setGallery]=useState<GalleryItem[]>([]); const [hero,setHero]=useState<{type?:string|null;url?:string|null;slides?:HeroSlide[]}>({slides:[]}); const [promos,setPromos]=useState<Promo[]>([]);
   const [loading,setLoading]=useState(true); const [error,setError]=useState(""); const [editing,setEditing]=useState<Product|"new"|null>(null);
   const [selectedCustomer,setSelectedCustomer]=useState("");
-  const [selectedOrder,setSelectedOrder]=useState<string>(""); const [selectedLead,setSelectedLead]=useState<string>("");
+  const [selectedOrder,setSelectedOrder]=useState<string>("");
+  const [orderDetailId,setOrderDetailId]=useState(() => new URLSearchParams(window.location.search).get("order") || ""); const [selectedLead,setSelectedLead]=useState<string>("");
   const [portfolioDirty,setPortfolioDirty]=useState(false);
   const [projectsDirty, setProjectsDirty] = useState(false);
-  const [initialProjectId, setInitialProjectId] = useState<string>(()=>new URLSearchParams(window.location.search).get("project") || undefined);
+  const [initialProjectId, setInitialProjectId] = useState<string | undefined>(() => readAdminRoute(window.location.search).projectId);
   const [orderSearch,setOrderSearch]=useState(""); const [leadSearch,setLeadSearch]=useState(""); const [productSearch,setProductSearch]=useState(""); const [productCategory,setProductCategory]=useState("Все");
   const auth={Authorization:`Bearer ${token}`,"Content-Type":"application/json"};
   const authOnly={Authorization:`Bearer ${token}`};
@@ -194,7 +191,28 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   }
   function authFail(res:Response){ if(res.status===401){localStorage.removeItem(TOKEN_KEY);onLogout();return true;} return false; }
   async function reload(){ setLoading(true); setError(""); try { const [pr,or,lr,gr,hr,cr]=await Promise.all([fetch("/api/products"),fetch("/api/admin/orders",{headers:auth}),fetch("/api/admin/leads",{headers:auth,cache:"no-store"}),fetch("/api/gallery"),fetch("/api/hero"),fetch("/api/admin/promocodes",{headers:auth})]); if(authFail(or)||authFail(lr)||authFail(cr))return; if(!lr.ok)throw new Error("Не удалось загрузить заявки"); const [p,o,l,g,h,c]=await Promise.all([pr.json(),or.json(),lr.json(),gr.json(),hr.json(),cr.json()]); setProducts(p);setOrders(o);setLeads(l);setGallery(g);setHero(h);setPromos(c);setSelectedOrder(x=>x||o[0]?.id||"");setSelectedLead(x=>x||l[0]?.id||""); } catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить данные");} finally{setLoading(false);} }
-  useEffect(()=>{void reload();},[]);
+  useEffect(()=>{void reload(); addListBeforeDirectProject(window);},[]);
+  useEffect(() => {
+    function restoreRoute() {
+      const route = readAdminRoute(window.location.search);
+      if (tab === "projects" && projectsDirty) {
+        if (!window.confirm("В проекте есть несохранённые изменения. Перейти без сохранения?")) {
+          // A popstate has already moved the history cursor; add back the active route
+          // instead of replacing its predecessor, so the next Back can still leave it.
+          window.history.pushState(initialProjectId ? { satoriProjectHasList: true } : null, "", adminDestination(tab, initialProjectId));
+          return;
+        }
+        setProjectsDirty(false);
+      }
+      setTab(route.tab as AdminTab);
+      setOrderDetailId(route.tab === "orders" ? new URLSearchParams(window.location.search).get("order") || "" : "");
+      setInitialProjectId(route.projectId);
+      setMobileMenu(false);
+      setEditing(null);
+    }
+    window.addEventListener("popstate", restoreRoute);
+    return () => window.removeEventListener("popstate", restoreRoute);
+  }, [tab, projectsDirty, initialProjectId]);
   async function upload(file:File){return uploadFile(file,token)}
   async function saveProduct(data:Partial<Product>, current:Product|"new"){const url=current==="new"?"/api/admin/products":`/api/admin/products/${current.id}`;const res=await fetch(url,{method:current==="new"?"POST":"PUT",headers:auth,body:JSON.stringify(data)});if(authFail(res))return;if(!res.ok)throw new Error("Не удалось сохранить товар");await reload();setEditing(null);}
   async function deleteProduct(p:Product){if(!confirm(`Удалить «${p.name}»?`))return;const res=await fetch(`/api/admin/products/${p.id}`,{method:"DELETE",headers:auth});if(authFail(res))return;await reload();setEditing(null);}
@@ -204,7 +222,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const unread=leads.filter(l=>!l.read&&!l.isSpam&&!l.convertedCustomerId).length;
   const countFor=(t:AdminTab)=>t==="orders"?orders.length:t==="leads"?unread:t==="products"?products.length:t==="promocodes"?promos.filter(p=>p.active).length:0;
   function go(destination: AdminTab, projectId?: string) {
-    if (tab === "projects" && destination !== "projects" && projectsDirty) {
+    if (tab === "projects" && projectsDirty && (destination !== "projects" || projectId !== initialProjectId)) {
       if (!window.confirm("В проекте есть несохранённые изменения. Перейти без сохранения?")) return;
       setProjectsDirty(false);
     }
@@ -212,8 +230,15 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       if (!window.confirm("В редакторе есть неопубликованные изменения. Перейти без сохранения?")) return;
       setPortfolioDirty(false);
     }
-    if (tab !== "projects" && destination === "projects") setInitialProjectId(projectId);
+    if (destination === "projects") {
+      if (!projectId || tab !== "projects") putAdminRoute(window, "projects");
+      if (projectId) putAdminRoute(window, "projects", projectId);
+    } else {
+      putAdminRoute(window, destination);
+    }
+    setInitialProjectId(destination === "projects" ? projectId : undefined);
     setTab(destination);
+    setOrderDetailId("");
     setMobileMenu(false);
     setEditing(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -223,12 +248,18 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
 
   return <div className="admin-figma"><Shell tab={tab} nav={nav} countFor={countFor} go={go} onLogout={onLogout} mobileMenu={mobileMenu} setMobileMenu={setMobileMenu}>
     {loading?<div className="fa-loading">Загрузка…</div>:<>{error&&<div className="fa-error">{error}</div>}
-      {tab==="orders"&&<OrdersPage orders={orders} selectedId={selectedOrder} setSelectedId={setSelectedOrder} search={orderSearch} setSearch={setOrderSearch} token={token} onChanged={reload}/>} 
+      {tab==="orders"&&<OrdersPage orders={orders} detailId={orderDetailId} selectedId={selectedOrder} setSelectedId={setSelectedOrder} search={orderSearch} setSearch={setOrderSearch} token={token} onChanged={reload}/>} 
       {tab==="manager"&&<AdminManager token={token}/>}
       {tab==="advertising"&&<AdminAdvertisingCabinet/>}
       {tab==="settings"&&<AdminSettings token={token}/>}
       {tab==="overview"&&<AdminOverview token={token} unread={unread} newOrders={newOrders} go={go} openProject={(id)=>go("projects",id)} openSettings={()=>go("settings")}/>}
-      {tab==="projects"&&<AdminProjectsPage token={token} leads={leads} orders={orders} onOrderChanged={()=>void refreshProjectOrders()} initialProjectId={initialProjectId} onDirtyChange={setProjectsDirty}/>}
+      {tab==="projects"&&<AdminProjectsPage token={token} leads={leads} orders={orders} onOrderChanged={()=>void refreshProjectOrders()} initialProjectId={initialProjectId} onDirtyChange={setProjectsDirty}
+        onOpenProject={id => { putAdminRoute(window, "projects", id); setInitialProjectId(id); }}
+        onProjectList={() => {
+          // Stay in Satori Admin, even if the previous external page was the old CRM.
+          window.history.replaceState(null, "", adminDestination("projects"));
+          setInitialProjectId(undefined);
+        }}/>}
       {tab==="portfolio"&&<PortfolioAdminPage token={token} onDirtyChange={setPortfolioDirty}/>} 
       {tab==="cost" && <AdminCostCalculator/>}
       {tab==="customers" && <AdminCustomers initialId={selectedCustomer} token={token} orders={orders} openOrder={id=>{
@@ -282,8 +313,8 @@ function Shell({tab,nav,countFor,go,onLogout,mobileMenu,setMobileMenu,children}:
   </div>;
 }
 
-function OrdersPage({orders,selectedId,setSelectedId,search,setSearch,token,onChanged}:{orders:Order[];selectedId:string;setSelectedId:(x:string)=>void;search:string;setSearch:(x:string)=>void;token:string;onChanged:()=>void}){
-  const filtered=orders.filter(o=>`${o.id} ${o.customer?.name||""} ${o.customer?.phone||""}`.toLowerCase().includes(search.toLowerCase())); const selected=orders.find(o=>o.id===selectedId)||filtered[0];
+function OrdersPage({orders,detailId,selectedId,setSelectedId,search,setSearch,token,onChanged}:{orders:Order[];detailId:string;selectedId:string;setSelectedId:(x:string)=>void;search:string;setSearch:(x:string)=>void;token:string;onChanged:()=>void}){
+  const filtered=orders.filter(o=>`${o.id} ${o.customer?.name||""} ${o.customer?.phone||""}`.toLowerCase().includes(search.toLowerCase())); const selected=detailId ? orders.find(o=>o.id===detailId) : orders.find(o=>o.id===selectedId)||filtered[0];
   const paid=orders.filter(o=>o.status==="paid"); const revenue=paid.reduce((s,o)=>s+o.amount,0); const ship=orders.filter(o=>(o.fulfillmentStatus||"")==="Собран").length;
   const selectedStatus = selected?.fulfillmentStatus === "Отправлен" ? "Отправлен клиенту" : selected?.fulfillmentStatus || "Новый";
   const [status, setStatus] = useState(selectedStatus);
@@ -332,7 +363,8 @@ function OrdersPage({orders,selectedId,setSelectedId,search,setSearch,token,onCh
       setSaving(false);
     }
   }
-  return <><div className="fa-page-head"><div><h1>Заказы</h1><p>Оплата, комплектация и отправка заказов.</p></div></div><div className="fa-stats"><Stat label="НОВЫЕ" value={orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length} note="требуют внимания"/><Stat label="ОПЛАЧЕНО" value={paid.length} note="за всё время"/><Stat label="К ОТПРАВКЕ" value={ship} note="статус «Собран»"/><Stat label="ВЫРУЧКА" value={fmtMoney(revenue)} note="оплаченные заказы"/></div><div className="fa-toolbar"><label><Search size={15}/><input placeholder="Поиск по заказу или клиенту" value={search} onChange={e=>setSearch(e.target.value)}/></label></div><div className="fa-split"><section className="fa-card fa-table-card"><div className="fa-table-wrap"><table><thead><tr><th>ЗАКАЗ</th><th>КЛИЕНТ</th><th>ТОВАРЫ</th><th>СУММА</th><th>ОПЛАТА</th><th>ДОСТАВКА</th><th>ДАТА</th></tr></thead><tbody>{filtered.map(o=><tr key={o.id} className={selected?.id===o.id?"selected":""} onClick={()=>{if(!saving)setSelectedId(o.id)}}><td><b>#{o.id.slice(0,8)}</b></td><td>{o.customer?.name||"—"}</td><td>{o.items?.map(i=>`${i.name} ×${i.qty}`).join(", ")||"—"}</td><td><b>{fmtMoney(o.amount)}</b></td><td><Badge tone={o.status==="paid"?"green":o.status==="canceled"?"red":"neutral"}>{o.status==="paid"?"Оплачен":o.status==="canceled"?"Отменён":"Ожидает"}</Badge></td><td><Badge tone={(o.fulfillmentStatus||"Новый")==="Отправлен"?"green":(o.fulfillmentStatus||"")==="Собран"?"sand":"neutral"}>{fulfillmentLabel(o.fulfillmentStatus||"Новый")}</Badge></td><td>{fmtDate(o.createdAt)}</td></tr>)}</tbody></table></div></section>{selected&&<aside className="fa-card fa-detail"><div className="fa-detail-title"><h2>Заказ #{selected.id.slice(0,8)}</h2><Badge tone={selected.status==="paid"?"green":"neutral"}>{selected.status==="paid"?"Оплачен":"Ожидает"}</Badge></div><p>{fmtDate(selected.createdAt)}</p><hr/><div className="fa-section-label">КЛИЕНТ</div><h3>{selected.customer?.name||"—"}</h3><p>{[selected.customer?.phone,selected.customer?.contactMethod,selected.customer?.contactHandle].filter(Boolean).join(" · ")}</p><div className="fa-section-label">ДОСТАВКА</div><h3>{selected.customer?.delivery||"—"}</h3><p>{[selected.customer?.address,selected.customer?.apartment,selected.customer?.postalCode].filter(Boolean).join(", ")}</p><div className="fa-section-label">СОСТАВ ЗАКАЗА</div>{selected.items?.map((i,n)=><div className="fa-order-item" key={n}>{i.img&&<img src={i.img}/>}<div><b>{i.name}</b><span>{i.qty} × {fmtMoney(i.price||0)}</span></div><b>{fmtMoney((i.price||0)*i.qty)}</b></div>)}<label className="fa-field-label">СТАТУС ИСПОЛНЕНИЯ<select value={status} onChange={e=>setStatus(e.target.value)}>{FULFILLMENT_STATUSES.map(s=><option key={s} value={s}>{fulfillmentLabel(s)}</option>)}</select></label><label className="fa-field-label">ТРЕК-НОМЕР<input value={track} onChange={e=>setTrack(e.target.value)} placeholder="Будет доступен после отправки"/></label><div className="fa-section-label">ВНУТРЕННИЕ КОММЕНТАРИИ</div>
+  if (detailId && !selected) return <><a className="fa-back" href="/admin?section=orders"><ArrowLeft size={15}/> К списку заказов</a><p className="fa-error" role="alert">Заказ не найден.</p></>;
+  return <>{detailId && <a className="fa-back" href="/admin?section=orders"><ArrowLeft size={15}/> К списку заказов</a>}<div className="fa-page-head"><div><h1>Заказы</h1><p>Оплата, комплектация и отправка заказов.</p></div></div><div className="fa-stats"><Stat label="НОВЫЕ" value={orders.filter(o=>(o.fulfillmentStatus??"Новый")==="Новый").length} note="требуют внимания"/><Stat label="ОПЛАЧЕНО" value={paid.length} note="за всё время"/><Stat label="К ОТПРАВКЕ" value={ship} note="статус «Собран»"/><Stat label="ВЫРУЧКА" value={fmtMoney(revenue)} note="оплаченные заказы"/></div><div className="fa-toolbar"><label><Search size={15}/><input placeholder="Поиск по заказу или клиенту" value={search} onChange={e=>setSearch(e.target.value)}/></label></div><div className={detailId ? "fa-order-direct" : "fa-split"}><section className="fa-card fa-table-card"><div className="fa-table-wrap"><table><thead><tr><th>ЗАКАЗ</th><th>КЛИЕНТ</th><th>ТОВАРЫ</th><th>СУММА</th><th>ОПЛАТА</th><th>ДОСТАВКА</th><th>ДАТА</th></tr></thead><tbody>{filtered.map(o=><tr key={o.id} className={selected?.id===o.id?"selected":""} onClick={()=>{if(!saving)setSelectedId(o.id)}}><td><b>#{o.id.slice(0,8)}</b></td><td>{o.customer?.name||"—"}</td><td>{o.items?.map(i=>`${i.name} ×${i.qty}`).join(", ")||"—"}</td><td><b>{fmtMoney(o.amount)}</b></td><td><Badge tone={o.status==="paid"?"green":o.status==="canceled"?"red":"neutral"}>{o.status==="paid"?"Оплачен":o.status==="canceled"?"Отменён":"Ожидает"}</Badge></td><td><Badge tone={(o.fulfillmentStatus||"Новый")==="Отправлен"?"green":(o.fulfillmentStatus||"")==="Собран"?"sand":"neutral"}>{fulfillmentLabel(o.fulfillmentStatus||"Новый")}</Badge></td><td>{fmtDate(o.createdAt)}</td></tr>)}</tbody></table></div></section>{selected&&<aside className="fa-card fa-detail"><div className="fa-detail-title"><h2>Заказ #{selected.id.slice(0,8)}</h2><Badge tone={selected.status==="paid"?"green":"neutral"}>{selected.status==="paid"?"Оплачен":"Ожидает"}</Badge></div><p>{fmtDate(selected.createdAt)}</p><hr/><div className="fa-section-label">КЛИЕНТ</div><h3>{selected.customer?.name||"—"}</h3><p>{[selected.customer?.phone,selected.customer?.contactMethod,selected.customer?.contactHandle].filter(Boolean).join(" · ")}</p><div className="fa-section-label">ДОСТАВКА</div><h3>{selected.customer?.delivery||"—"}</h3><p>{[selected.customer?.address,selected.customer?.apartment,selected.customer?.postalCode].filter(Boolean).join(", ")}</p><div className="fa-section-label">СОСТАВ ЗАКАЗА</div>{selected.items?.map((i,n)=><div className="fa-order-item" key={n}>{i.img&&<img src={i.img}/>}<div><b>{i.name}</b><span>{i.qty} × {fmtMoney(i.price||0)}</span></div><b>{fmtMoney((i.price||0)*i.qty)}</b></div>)}<label className="fa-field-label">СТАТУС ИСПОЛНЕНИЯ<select value={status} onChange={e=>setStatus(e.target.value)}>{FULFILLMENT_STATUSES.map(s=><option key={s} value={s}>{fulfillmentLabel(s)}</option>)}</select></label><label className="fa-field-label">ТРЕК-НОМЕР<input value={track} onChange={e=>setTrack(e.target.value)} placeholder="Будет доступен после отправки"/></label><div className="fa-section-label">ВНУТРЕННИЕ КОММЕНТАРИИ</div>
   {selected.mailAttachments?.length ? <section>
   <h4>Прикреплённые письма</h4>
   <ul>{selected.mailAttachments.map(letter => <li key={letter.id}>

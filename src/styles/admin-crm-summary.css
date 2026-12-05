@@ -212,3 +212,20 @@
     min-height: 42px;
   }
 }
+
+
+/* An order without a linked project opens as a regular card, not an external CRM or drawer. */
+.admin-figma .fa-order-direct { display: block; }
+.admin-figma .fa-order-direct > .fa-table-card { display: none; }
+.admin-figma .fa-order-direct > .fa-detail {
+  position: static;
+  inset: auto;
+  width: auto;
+  max-width: 760px;
+  max-height: none;
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  box-shadow: none;
+}
+.admin-figma .fa-order-direct > .fa-detail .fa-order-drawer-close { display: none; }
