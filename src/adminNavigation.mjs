@@ -1,4 +1,4 @@
-const sections = new Set(["manager", "cost", "customers", "mail", "advertising", "settings", "orders", "leads", "projects", "portfolio", "products", "home", "promocodes"]);
+const sections = new Set(["payroll", "manager", "cost", "customers", "mail", "advertising", "settings", "orders", "leads", "projects", "portfolio", "products", "home", "promocodes"]);
 
 export function readAdminRoute(search) {
   const params = new URLSearchParams(search);

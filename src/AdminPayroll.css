@@ -1,0 +1,16 @@
+.admin-figma .payroll-ledger{display:grid;gap:14px;min-width:0}
+.admin-figma .payroll-ledger .fa-page-head{flex-wrap:wrap;gap:10px;margin-bottom:0}
+.admin-figma .payroll-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px}
+.admin-figma .payroll-form :is(h2,p), .admin-figma .payroll-form-actions{grid-column:1/-1;margin:0}
+.admin-figma .payroll-form label,.admin-figma .payroll-filters label{display:grid;gap:5px;font-weight:600;min-width:0}
+.admin-figma .payroll-ledger :is(input,select){min-height:42px;width:100%;min-width:0;border:1px solid #aebaca;border-radius:9px;padding:8px 10px;color:#152840;background:#fff;font:inherit}
+.admin-figma .payroll-form-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.admin-figma .payroll-filters{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px}
+.admin-figma .payroll-filters div,.admin-figma .payroll-row div{display:grid;gap:5px;align-content:start}
+.admin-figma .payroll-filters b{font-size:clamp(18px,4vw,25px)}
+.admin-figma .payroll-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.admin-figma .payroll-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:14px;overflow-wrap:anywhere}
+.admin-figma .payroll-row div+div{text-align:right}
+.admin-figma .payroll-row p{margin:0}
+.admin-figma .payroll-row a{text-decoration:underline}
+@media(max-width:600px){.admin-figma .payroll-form{grid-template-columns:1fr}.admin-figma .payroll-ledger :is(input,select){font-size:16px}}

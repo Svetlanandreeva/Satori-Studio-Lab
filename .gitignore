@@ -11,3 +11,7 @@ server/data/crm-connection.json
 # Private manager follow-up queue
 server/data/admin-manager.json
 server/data/admin-manager.json.*.tmp
+
+# Private general actual payroll payments
+server/data/admin-payroll-actual.json
+server/data/admin-payroll-actual.json.*.tmp
