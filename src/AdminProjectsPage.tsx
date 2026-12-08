@@ -31,7 +31,7 @@ type DraftStep = Step & { key: string };
 type Entry = { label: string; date: string; amount: number; syncSource?: "crm"; excludeFromPayroll?: boolean };
 type Contact = { name: string; details: string };
 type DraftContact = Contact & { key: string };
-export type BatchPlan = { month: string; quantity: number; timing: "within-month" | "by-month-end" };
+export type BatchPlan = { month: string; quantity: number; timing: "within-month" | "by-month-end"; checkDate?: string };
 type DraftBatchPlan = Omit<BatchPlan, "quantity"> & { key: string; quantity: string };
 type ProjectFields = {
   name: string;
@@ -231,7 +231,7 @@ function ProjectSummary({ project, orders, token, busy, download }: {
         </dl>
         {!!project.batchPlans?.length && <div className="project-batch-plan-summary">
           <h3>План готовности партий</h3>
-          <ul>{project.batchPlans.map((plan, index) => <li key={index}>{batchPlanLabel(plan)}</li>)}</ul>
+          <ul>{project.batchPlans.map((plan, index) => <li key={index}>{batchPlanLabel(plan)}{plan.checkDate ? ` · контроль: ${dateLabel(plan.checkDate)}` : ""}</li>)}</ul>
           <p className="project-muted">Это ориентиры готовности, не даты доставки.</p>
         </div>}
         {project.notes && <p className="project-summary-notes">{project.notes}</p>}
@@ -568,7 +568,7 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
     const payload = {
       ...draft,
       waybill: normalizeWaybill(draft.waybill),
-      batchPlans: draft.batchPlans.map(({ month, quantity, timing }) => ({ month, quantity: Number(quantity), timing })),
+      batchPlans: draft.batchPlans.map(({ month, quantity, timing, checkDate }) => ({ month, quantity: Number(quantity), timing, checkDate: checkDate || "" })),
       contacts: draft.contacts.map(({ name, details }) => ({ name: name.trim(), details: details.trim() }))
         .filter(({ name, details }) => name || details),
       steps: draft.steps.map(({ name, status, notes }) => ({ name, status, notes })),
@@ -776,18 +776,20 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
                 <Plus size={16}/> Добавить партию
               </button>
             </div>
-            <p className="project-muted">Стандарт: {STANDARD_PRODUCTION_DAYS} рабочий день. Здесь указываем план по месяцам, не подтверждённую дату сдачи или доставки.</p>
+            <p className="project-muted">Стандарт: {STANDARD_PRODUCTION_DAYS} рабочий день. Здесь указываем план по месяцам. Внутреннюю контрольную дату можно отметить в календаре; это не дата сдачи или доставки.</p>
             {draft.batchPlans.map((plan, index) => {
               const updatePlan = (changes: Partial<DraftBatchPlan>) => edit({
                 batchPlans: draft.batchPlans.map(item => item.key === plan.key ? { ...item, ...changes } : item),
               });
               return <div className="project-batch-fields" key={plan.key}>
-                <Field label={`Месяц партии ${index + 1}`}><input required type="month" min="1000-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="ГГГГ-ММ" value={plan.month} onChange={event => updatePlan({ month: event.target.value })}/></Field>
+                <Field label={`Месяц партии ${index + 1}`}><input required type="month" min="1000-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="ГГГГ-ММ" value={plan.month} onChange={event => updatePlan({ month: event.target.value, checkDate: "" })}/></Field>
                 <Field label={`Количество, шт. (партия ${index + 1})`}><input required type="number" min={1} max={1000000} step={1} value={plan.quantity} onChange={event => updatePlan({ quantity: event.target.value })}/></Field>
                 <Field label={`Готовность партии ${index + 1}`}><select value={plan.timing} onChange={event => updatePlan({ timing: event.target.value as BatchPlan["timing"] })}>
                   <option value="within-month">В течение месяца</option>
                   <option value="by-month-end">До конца месяца</option>
                 </select></Field>
+                <Field label={`Контрольная дата (партия ${index + 1})`}><input type="date" disabled={!plan.month}
+                  value={plan.checkDate ?? ""} onChange={event => updatePlan({ checkDate: event.target.value })}/></Field>
                 <button type="button" className="fa-outline-button" aria-label={`Удалить партию ${index + 1}`}
                   onClick={() => edit({ batchPlans: draft.batchPlans.filter(item => item.key !== plan.key) })}><Trash2 size={16}/></button>
               </div>;

@@ -113,7 +113,11 @@ function projectBatchPlans(body, existing) {
       || !["within-month", "by-month-end"].includes(plan.timing)) {
       throw new ProjectError(400, "Проверьте месяц, количество и срок готовности партии.");
     }
-    return { month: plan.month, quantity: plan.quantity, timing: plan.timing };
+    const checkDate = date(plan.checkDate ?? "");
+    if (checkDate && !checkDate.startsWith(plan.month + "-")) {
+      throw new ProjectError(400, "Контрольная дата должна быть в том же месяце, что и партия.");
+    }
+    return { month: plan.month, quantity: plan.quantity, timing: plan.timing, ...(checkDate ? { checkDate } : {}) };
   });
 }
 
