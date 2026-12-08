@@ -1,6 +1,6 @@
 import { adminDateKey } from "./adminDate.mjs";
 import { useLayoutEffect, useRef, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, MoveHorizontal } from "lucide-react";
 import type { BatchPlan, Project } from "./AdminProjectsPage";
 
 export const STANDARD_PRODUCTION_DAYS = 21;
@@ -192,17 +192,19 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
       <strong aria-live="polite">{monthLabel.format(first)}</strong>
       <button className="fa-outline-button" type="button" aria-label="Следующий месяц" onClick={() => goMonth(1)}><ChevronRight size={18} /></button>
     </div>
-    <div className="project-timeline-views" role="group" aria-label="Вид календаря">
-      <button type="button" aria-pressed={view === "timeline"} onClick={() => { setAnchor(selected); setView("timeline"); }}>График</button>
-      <button type="button" aria-pressed={view === "month"} onClick={() => setView("month")}>Месяц</button>
+    <div className="project-timeline-toolbar">
+      <div className="project-timeline-views" role="group" aria-label="Вид календаря">
+        <button type="button" aria-pressed={view === "timeline"} onClick={() => { setAnchor(selected); setView("timeline"); }}>График</button>
+        <button type="button" aria-pressed={view === "month"} onClick={() => setView("month")}>Месяц</button>
+      </div>
+      {view === "timeline" && <p className="project-timeline-hint"><MoveHorizontal size={14} aria-hidden="true" /> Листай даты</p>}
     </div>
     {view === "timeline" ? <>
-      <p className="project-timeline-hint">Даты можно листать. Названия проектов остаются слева.</p>
       <div ref={timelineRef} className="project-timeline-scroll" tabIndex={0} role="region" aria-label="График проектов по дням">
         <table className="project-timeline-table" aria-label={`График проектов: ${monthLabel.format(first)}`}>
           <thead><tr>
             <th scope="col" className="project-timeline-corner"><span>Проекты</span><small>3 места в день</small></th>
-            {days.map(day => <th scope="col" key={day.key} data-date={day.key} data-weekend={day.weekday >= 5}>
+            {days.map(day => <th scope="col" key={day.key} data-date={day.key} data-weekend={day.weekday >= 5} data-week-start={day.weekday === 0}>
               <button type="button" data-over-capacity={day.capacity.excess > 0}
                 aria-pressed={day.key === selected} aria-current={day.key === today ? "date" : undefined}
                 aria-label={day.label} onClick={() => setSelected(day.key)}>
@@ -228,7 +230,7 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
                 const dayEvents = day.dayEvents.filter(event => event.project.id === project.id);
                 const check = dayEvents.some(event => event.key?.startsWith("batch-check-"));
                 const eventLabels = dayEvents.map(event => event.label).join(", ");
-                return <td key={day.key} data-weekend={day.weekday >= 5} data-selected={day.key === selected} title={eventLabels || undefined}>
+                return <td key={day.key} data-weekend={day.weekday >= 5} data-week-start={day.weekday === 0} data-selected={day.key === selected} title={eventLabels || undefined}>
                   {active && <span aria-hidden="true" className="project-timeline-bar" data-kind={range.kind}
                     data-start={day.key === range.start || day.key === start} data-end={day.key === range.end || day.key === last} />}
                   {dayEvents.length > 0 && <span className="project-timeline-milestone" data-check={check} role="img" aria-label={eventLabels} />}
