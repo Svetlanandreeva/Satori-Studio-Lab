@@ -1,7 +1,7 @@
 import { formatCycleDays, salesCycleBasis, useSalesCycle } from "./customerSalesCycle";
 import { adminDateKey } from "./adminDate.mjs";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, CalendarDays, ClipboardList, FileText, FolderOpen, Inbox, Wallet } from "lucide-react";
+import { ArrowUpRight, CalendarDays, CalendarClock, ClipboardList, FileText, FolderOpen, Inbox, Wallet } from "lucide-react";
 import { dateLabel, money, projectStatuses } from "./AdminProjectsPage";
 import AdminAdvertising from "./AdminAdvertising";
 import AdminSeasonality from "./AdminSeasonality";
@@ -12,7 +12,7 @@ const zone = "Asia/Yekaterinburg";
 const headingDate = new Intl.DateTimeFormat("ru-RU", { timeZone: zone, day: "numeric", month: "long", year: "numeric" });
 const dayMs = 86400000;
 type DateRange = 14 | 30;
-type Destination = "leads" | "orders" | "projects";
+type Destination = "leads" | "orders" | "projects" | "manager";
 
 function shiftDate(date: string, days: number) {
   return new Date(Date.parse(date) + days * dayMs).toISOString().slice(0, 10);
@@ -65,11 +65,11 @@ function Schedule({ projects, today, open }: { projects: Project[]; today: strin
   </section>;
 }
 
-const projectColors = ["#9ddaff", "#c5f96c", "#e7b5f6", "#789aff"];
+const projectColors = ["#add6ba", "#f0a1a8", "#c8b3db", "#73707d"];
 
 function ProjectBreakdown({ projects, open, overdue }: { projects: Project[]; open: Project[]; overdue: Project[] }) {
   const groups = [
-    { label: "В работе", count: open.length - overdue.length },
+    { label: "Открыто без просрочки", count: open.length - overdue.length },
     { label: "Просрочено", count: overdue.length },
     { label: "Завершено", count: projects.filter(project => project.status === "done").length },
     { label: "Отменено", count: projects.filter(project => project.status === "canceled").length },
@@ -80,7 +80,7 @@ function ProjectBreakdown({ projects, open, overdue }: { projects: Project[]; op
     position += projects.length ? count / projects.length * 100 : 0;
     return `${projectColors[index]} ${start}% ${position}%`;
   });
-  const background = projects.length ? `conic-gradient(${segments.join(",")})` : "#536585";
+  const background = projects.length ? `conic-gradient(${segments.join(",")})` : "#474450";
   return (
     <section className="overview-card overview-project-breakdown">
       <header className="overview-card-head"><h2><FolderOpen size={19} /> Статус проектов</h2></header>
@@ -143,57 +143,38 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "")).slice(0, 4);
 
   return <div className="admin-overview">
-    <div className="fa-page-head">
+    <header className="fa-page-head overview-heading">
       <div><h1>Дашборд</h1><p>{headingDate.format(now)}</p></div>
-    </div>
-    <div className="overview-bento">
-    {projects && <ProjectBreakdown projects={projects} open={open} overdue={overdue} />}
-    <div className="overview-shortcuts">
-      <button type="button" className="overview-card overview-counter" onClick={() => go("projects")}>
-        <span><FolderOpen size={17} /> Открытые проекты <ArrowUpRight size={15} /></span>
-        <strong>{projects ? open.length : "—"}</strong>
-        {overdue.length > 0 && <small>Просрочено: {overdue.length}</small>}
-      </button>
+    </header>
+    <nav className="overview-shortcuts" aria-label="Быстрые переходы">
       <button type="button" className="overview-card overview-counter" onClick={() => go("leads")}>
-        <span><Inbox size={17} /> Непрочитанные заявки <ArrowUpRight size={15} /></span>
-        <strong>{unread}</strong>
+        <span><Inbox size={17} aria-hidden="true" /> Непрочитанные заявки</span>
+        <strong>{unread}</strong><ArrowUpRight className="overview-shortcut-arrow" size={16} aria-hidden="true" />
       </button>
       <button type="button" className="overview-card overview-counter" onClick={() => go("orders")}>
-        <span><ClipboardList size={17} /> Новые заказы <ArrowUpRight size={15} /></span>
-        <strong>{newOrders}</strong>
+        <span><ClipboardList size={17} aria-hidden="true" /> Новые заказы</span>
+        <strong>{newOrders}</strong><ArrowUpRight className="overview-shortcut-arrow" size={16} aria-hidden="true" />
       </button>
-    </div>
-    </div>
-    <section className="overview-card overview-finance overview-sales-cycle">
-      <header className="overview-card-head"><h2>Среднее время до сделки</h2></header>
-      <p className="overview-finance-total">
-        <span>{salesCycle.failed ? "Данные недоступны" : !salesCycle.data ? "Загрузка…" :
-          `Клиентов с подтверждёнными датами: ${salesCycle.data.count}`}</span>
-        <b>{salesCycle.data?.averageDays != null ? formatCycleDays(salesCycle.data.averageDays) : "—"}</b>
-      </p>
-      <small>{salesCycleBasis}</small>
-    </section>
-    <AdminAdvertising token={token} openSettings={openSettings} />
-    <AdminSeasonality token={token} />
+      <button type="button" className="overview-card overview-counter" onClick={() => go("projects")}>
+        <span><FolderOpen size={17} aria-hidden="true" /> Открытые проекты</span>
+        <strong>{projects ? open.length : "—"}</strong>
+        {overdue.length > 0 && <small className="overview-overdue">Просрочено: {overdue.length}</small>}
+        <ArrowUpRight className="overview-shortcut-arrow" size={16} aria-hidden="true" />
+      </button>
+      <button type="button" className="overview-card overview-counter overview-manager" onClick={() => go("manager")}>
+        <span><CalendarClock size={17} aria-hidden="true" /> Менеджер</span>
+        <strong>Кому написать</strong><ArrowUpRight className="overview-shortcut-arrow" size={16} aria-hidden="true" />
+      </button>
+    </nav>
     {error && <div className="fa-error overview-error" role="alert">{error}<button type="button" className="fa-outline-button" onClick={() => retry((number) => number + 1)}>Повторить</button></div>}
     {!projects && !error && <p className="overview-empty" role="status">Загрузка проектов…</p>}
     {projects && <div className="overview-grid">
-      <Schedule projects={open} today={today} open={openProject} />
-      <section className="overview-card overview-finance">
-        <header className="overview-card-head"><h2><Wallet size={19} /> Финансы проектов</h2></header>
+      <section className="overview-card overview-finance overview-finance-primary">
+        <header className="overview-card-head"><h2><Wallet size={19} aria-hidden="true" /> Финансы проектов</h2></header>
         <p className="overview-finance-total"><span>К получению по открытым проектам</span><b>{money(finance.toReceive)}</b></p>
         <dl><div><dt>Получено</dt><dd>{money(finance.received)}</dd></div><div><dt>Потрачено</dt><dd>{money(finance.spent)}</dd></div></dl>
       </section>
-      <section className="overview-card overview-documents">
-        <header className="overview-card-head"><h2><FileText size={19} /> Документы проектов</h2></header>
-        {documents.length ? <ul>{documents.map((file) => <li key={file.id}>
-          <button type="button" onClick={() => openProject(file.project.id)}>
-            <FileText size={17} aria-hidden="true" />
-            <span><b>{file.name}</b><small>{file.project.name}</small></span>
-            <ArrowUpRight size={15} aria-hidden="true" />
-          </button>
-        </li>)}</ul> : <p className="overview-empty">К проектам пока нет прикреплённых файлов.</p>}
-      </section>
+      <Schedule projects={open} today={today} open={openProject} />
       <section className="overview-card overview-progress">
         <header className="overview-card-head">
           <h2>Ход работ</h2>
@@ -210,6 +191,31 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
           </button>;
         })}</div> : <p className="overview-empty">Открытых проектов пока нет.</p>}
       </section>
+      <ProjectBreakdown projects={projects} open={open} overdue={overdue} />
+      <section className="overview-card overview-documents">
+        <header className="overview-card-head"><h2><FileText size={19} /> Документы проектов</h2></header>
+        {documents.length ? <ul>{documents.map((file) => <li key={file.id}>
+          <button type="button" onClick={() => openProject(file.project.id)}>
+            <FileText size={17} aria-hidden="true" />
+            <span><b>{file.name}</b><small>{file.project.name}</small></span>
+            <ArrowUpRight size={15} aria-hidden="true" />
+          </button>
+        </li>)}</ul> : <p className="overview-empty">К проектам пока нет прикреплённых файлов.</p>}
+      </section>
     </div>}
+    <section className="overview-analytics" aria-labelledby="overview-analytics-title">
+      <h2 id="overview-analytics-title">Аналитика</h2>
+      <section className="overview-card overview-finance overview-sales-cycle">
+        <header className="overview-card-head"><h2>Среднее время до сделки</h2></header>
+        <p className="overview-finance-total">
+          <span>{salesCycle.failed ? "Данные недоступны" : !salesCycle.data ? "Загрузка…" :
+            `Клиентов с подтверждёнными датами: ${salesCycle.data.count}`}</span>
+          <b>{salesCycle.data?.averageDays != null ? formatCycleDays(salesCycle.data.averageDays) : "—"}</b>
+        </p>
+        <small>{salesCycleBasis}</small>
+      </section>
+      <AdminAdvertising token={token} openSettings={openSettings} />
+      <AdminSeasonality token={token} />
+    </section>
   </div>;
 }
