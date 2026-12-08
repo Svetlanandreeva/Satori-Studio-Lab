@@ -45,6 +45,7 @@ type ProjectFields = {
   dueDate: string;
   shipmentDate?: string;
   batchPlans?: BatchPlan[];
+  takesProductionSlot?: boolean | null;
   waybill?: string;
   budget: number | null;
   price: number | null;
@@ -95,6 +96,7 @@ function toDraft(project?: Project): Draft {
     orderId: project?.orderId ?? "",
     startDate: project?.startDate ?? "",
     dueDate: project?.dueDate ?? "",
+    takesProductionSlot: project?.takesProductionSlot ?? null,
     batchPlans: (project?.batchPlans ?? []).map(plan => ({ ...plan, key: crypto.randomUUID(), quantity: String(plan.quantity) })),
     shipmentDate: project?.shipmentDate ?? "",
     waybill: project?.waybill ?? "",
@@ -225,6 +227,7 @@ function ProjectSummary({ project, orders, token, busy, download }: {
           <div><dt>Заказ</dt><dd>{project.orderId ? orderLabel(orders.find((order) => order.id === project.orderId) ?? { id: project.orderId }) : "Пока не привязан"}</dd></div>
           <div><dt>Дата начала</dt><dd>{dateLabel(project.startDate)}</dd></div>
           <div><dt>Срок сдачи</dt><dd>{dateLabel(project.dueDate)}</dd></div>
+          <div><dt>Загрузка производства</dt><dd>{project.takesProductionSlot === true ? "Крупный проект · 1 слот" : project.takesProductionSlot === false ? "Небольшой проект · без слота" : "Размер не указан · возможен резерв"}</dd></div>
           <div><dt>Стандарт производства</dt><dd>{STANDARD_PRODUCTION_DAYS} рабочий день</dd></div>
           <div><dt>Бюджет расходов</dt><dd>{project.budget == null ? "—" : money(project.budget)}</dd></div>
           <div><dt>Сумма по договору</dt><dd>{project.price == null ? "—" : money(project.price)}</dd></div>
@@ -759,6 +762,14 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
               </Field>
               <Field label="Дата начала"><input type="date" value={draft.startDate} onChange={(event) => edit({ startDate: event.target.value })} /></Field>
               <Field label="Срок сдачи"><input type="date" min={draft.startDate || undefined} value={draft.dueDate} onChange={(event) => edit({ dueDate: event.target.value })} /></Field>
+              <Field label="Загрузка производства">
+                <select value={draft.takesProductionSlot == null ? "unset" : draft.takesProductionSlot ? "large" : "small"} onChange={(event) =>
+                  edit({ takesProductionSlot: event.target.value === "unset" ? null : event.target.value === "large" })}>
+                  <option value="unset">Не указано · резерв, если есть даты</option>
+                  <option value="large">Крупный проект · 1 слот</option>
+                  <option value="small">Небольшой проект или образец · без слота</option>
+                </select>
+              </Field>
               <Field label="Бюджет расходов, ₽"><input inputMode="decimal" maxLength={18} value={draft.budget} onChange={(event) => edit({ budget: event.target.value })} /></Field>
               <Field label="Сумма по договору, ₽"><input inputMode="decimal" maxLength={18} value={draft.price} onChange={(event) => edit({ price: event.target.value })} /></Field>
               <div className="project-wide-field">

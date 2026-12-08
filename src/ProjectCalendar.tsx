@@ -4,6 +4,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import type { BatchPlan, Project } from "./AdminProjectsPage";
 
 export const STANDARD_PRODUCTION_DAYS = 21;
+const DAILY_CAPACITY = 3;
 const genitiveMonths = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 const prepMonths = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
 export function batchPlanLabel(plan: BatchPlan) {
@@ -37,6 +38,22 @@ function scheduleRange(project: Project): ScheduleRange | null {
   return batch?.checkDate ? { project, start: project.startDate, end: batch.checkDate, kind: "plan", batch } : null;
 }
 const coversDay = (range: ScheduleRange, date: string) => range.start <= date && date <= range.end;
+function dailyCapacity(ranges: ScheduleRange[]) {
+  let confirmed = 0;
+  let reserved = 0;
+  for (const { project, kind } of ranges) {
+    if (project.takesProductionSlot === false) continue;
+    if (project.takesProductionSlot === true && kind === "confirmed" && project.status === "in-progress") confirmed++;
+    else reserved++;
+  }
+  const excess = Math.max(0, confirmed + reserved - DAILY_CAPACITY);
+  const free = Math.max(0, DAILY_CAPACITY - confirmed - reserved);
+  const slots = Array.from({ length: DAILY_CAPACITY }, (_, index) =>
+    index < confirmed ? "confirmed" : index < confirmed + reserved ? "plan" : "free");
+  const summary = `Занято: ${confirmed} · В резерве: ${reserved} · Свободно: ${free}`;
+  return { slots, excess, summary };
+}
+
 function remainingLabel(project: Project, today: string) {
   const d = calendarDays(today, project.dueDate);
   if (!Number.isFinite(d)) return "Срок сдачи не задан";
@@ -118,6 +135,12 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
   const selectedWeekend = [0, 6].includes(selectedDate.getUTCDay());
   const selectedEvents = events.get(selected) ?? [];
   const selectedProjects = ranged.filter(project => coversDay(project, selected));
+  const selectedCapacity = dailyCapacity(selectedProjects);
+  const hasUnscheduledCapacity = monthBatches.some(({ project, plan }) =>
+    project.takesProductionSlot !== false && !plan.checkDate && !hasRange(project))
+    || projects.some(project => project.takesProductionSlot === true && openSchedule(project) && !rangesByProject.has(project.id)
+      && (!project.startDate || project.startDate.slice(0, 7) === month
+        || (project.status === "in-progress" && month === today.slice(0, 7) && project.startDate <= today)));
   const inProgressOnSelected = selectedProjects.filter(({ project }) => !selectedEvents.some(event => event.project.id === project.id));
 
   return <section className="fa-card project-card project-calendar" aria-labelledby="project-calendar-title">
@@ -145,11 +168,14 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
             const count = events.get(key)?.length ?? 0;
             const checks = checkCounts.get(key) ?? 0;
             const timed = ranged.filter(range => coversDay(range, key));
-            const occupancy = timed.some(range => range.kind === "confirmed") ? "confirmed" : timed.length ? "plan" : undefined;
-            return <button key={key} type="button" className={weekend ? "weekend" : ""} data-occupancy={occupancy}
+            const capacity = dailyCapacity(timed);
+            return <button key={key} type="button" className={weekend ? "weekend" : ""} data-over-capacity={capacity.excess > 0}
               aria-pressed={key === selected} aria-current={key === today ? "date" : undefined}
-              aria-label={`${dayLabel.format(date)}, ${weekend ? "выходной" : "рабочий день"}, событий: ${count}${timed.length ? `, проектов в графике: ${timed.length}${timed.some(range => range.kind === "plan") ? ", есть предварительный план" : ""}` : ""}${checks ? `, проверок готовности: ${checks}` : ""}`}
+              aria-label={`${dayLabel.format(date)}, ${weekend ? "выходной" : "рабочий день"}, ${capacity.summary}${capacity.excess ? `, сверх лимита: ${capacity.excess}` : ""}, событий: ${count}${checks ? `, проверок готовности: ${checks}` : ""}`}
               onClick={() => setSelected(key)}>
+              <span className="project-calendar-day-slots" aria-hidden="true">{capacity.slots.map((state, index) =>
+                <i key={index} data-slot={state} />
+              )}</span>
               <span className="project-calendar-day-number">{date.getUTCDate()}</span>
               {count > 0 && <span aria-hidden="true" className="project-calendar-day-dot" data-check={checks > 0} />}
             </button>;
@@ -158,11 +184,17 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
     </div>
     <div className="project-calendar-legend" aria-label="Обозначения в календаре">
       <span><i aria-hidden="true" />Занято</span>
-      <span data-legend="plan"><i aria-hidden="true" />План</span>
+      <span data-legend="plan"><i aria-hidden="true" />Резерв</span>
+      <span data-legend="free"><i aria-hidden="true" />Свободно</span>
       <span data-legend="check"><i aria-hidden="true" />Контроль</span>
     </div>
     <div className="project-calendar-events">
       <h3>{dayLabel.format(selectedDate)} · {selectedWeekend ? "выходной" : "рабочий день"}</h3>
+      {!busy && <div className="project-calendar-capacity-summary" aria-live="polite">
+        <span>{selectedCapacity.summary}</span>
+        {selectedCapacity.excess > 0 && <strong>Сверх лимита: {selectedCapacity.excess}</strong>}
+        {hasUnscheduledCapacity && <small>Проекты и партии без точных дат не занимают слоты в сетке.</small>}
+      </div>}
       {busy ? <p className="project-muted" role="status">Загружаем проекты…</p> :
         selectedEvents.length === 0 && inProgressOnSelected.length === 0 ? <p className="project-muted">На этот день нет запланированных событий.</p> :
           <ul>{[

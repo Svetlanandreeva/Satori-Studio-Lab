@@ -121,6 +121,14 @@ function projectBatchPlans(body, existing) {
   });
 }
 
+function projectCapacityFlag(value, existing) {
+  const flag = value === undefined ? existing ?? null : value;
+  if (flag !== null && typeof flag !== "boolean") {
+    throw new ProjectError(400, "Проверьте настройку загрузки производства.");
+  }
+  return flag;
+}
+
 function projectFields(body, existing) {
   const startDate = date(body?.startDate);
   const dueDate = date(body?.dueDate);
@@ -143,6 +151,7 @@ function projectFields(body, existing) {
     startDate,
     dueDate,
     batchPlans: projectBatchPlans(body, existing),
+    takesProductionSlot: projectCapacityFlag(body.takesProductionSlot, existing?.takesProductionSlot),
     shipmentDate: date(body.shipmentDate === undefined ? existing?.shipmentDate ?? "" : body.shipmentDate),
     waybill,
     budget: body.budget === null ? null : amount(body.budget),
