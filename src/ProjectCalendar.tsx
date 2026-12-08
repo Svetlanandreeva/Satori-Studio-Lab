@@ -37,24 +37,6 @@ function scheduleRange(project: Project): ScheduleRange | null {
   return batch?.checkDate ? { project, start: project.startDate, end: batch.checkDate, kind: "plan", batch } : null;
 }
 const coversDay = (range: ScheduleRange, date: string) => range.start <= date && date <= range.end;
-const rangeKinds = ["confirmed", "plan"] as const;
-
-function weeklySegments(days: (string | null)[], ranges: ScheduleRange[]) {
-  return rangeKinds.flatMap(kind => {
-    const segments: { kind: ScheduleRange["kind"]; start: number; end: number }[] = [];
-    const matching = ranges.filter(range => range.kind === kind);
-    days.forEach((day, index) => {
-      if (!day) return;
-      const active = matching.filter(range => coversDay(range, day));
-      if (!active.length) return;
-      const previous = segments[segments.length - 1];
-      if (previous?.end === index - 1 && active.some(range => range.start < day)) previous.end = index;
-      else segments.push({ kind, start: index, end: index });
-    });
-    return segments;
-  });
-}
-
 function remainingLabel(project: Project, today: string) {
   const d = calendarDays(today, project.dueDate);
   if (!Number.isFinite(d)) return "Срок сдачи не задан";
@@ -155,9 +137,7 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
       <div className="project-calendar-weekdays" aria-hidden="true">
         {weekdays.map((label, index) => <span className={index >= 5 ? "weekend" : ""} key={label}>{label}</span>)}
       </div>
-      {weeks.map((days, week) => {
-        const segments = weeklySegments(days, ranged);
-        return <div className="project-calendar-week" key={week}>
+      {weeks.map((days, week) => <div className="project-calendar-week" key={week}>
           {days.map((key, weekday) => {
             if (!key) return <span key={weekday} aria-hidden="true" />;
             const date = new Date(dayMs(key));
@@ -165,7 +145,8 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
             const count = events.get(key)?.length ?? 0;
             const checks = checkCounts.get(key) ?? 0;
             const timed = ranged.filter(range => coversDay(range, key));
-            return <button key={key} type="button" className={weekend ? "weekend" : ""}
+            const occupancy = timed.some(range => range.kind === "confirmed") ? "confirmed" : timed.length ? "plan" : undefined;
+            return <button key={key} type="button" className={weekend ? "weekend" : ""} data-occupancy={occupancy}
               aria-pressed={key === selected} aria-current={key === today ? "date" : undefined}
               aria-label={`${dayLabel.format(date)}, ${weekend ? "выходной" : "рабочий день"}, событий: ${count}${timed.length ? `, проектов в графике: ${timed.length}${timed.some(range => range.kind === "plan") ? ", есть предварительный план" : ""}` : ""}${checks ? `, проверок готовности: ${checks}` : ""}`}
               onClick={() => setSelected(key)}>
@@ -173,12 +154,7 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
               {count > 0 && <span aria-hidden="true" className="project-calendar-day-dot" data-check={checks > 0} />}
             </button>;
           })}
-          {segments.length > 0 && <div className="project-calendar-week-bands" aria-hidden="true">
-            {segments.map(({ kind, start, end }) => <span key={`${kind}:${start}`} className="project-calendar-occupancy-band" data-kind={kind}
-              style={{ gridColumn: `${start + 1} / ${end + 2}` }} />)}
-          </div>}
-        </div>;
-      })}
+        </div>)}
     </div>
     <div className="project-calendar-legend" aria-label="Обозначения в календаре">
       <span><i aria-hidden="true" />Занято</span>
