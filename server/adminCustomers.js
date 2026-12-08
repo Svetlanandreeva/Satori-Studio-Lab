@@ -6,6 +6,7 @@ import { requireAdmin } from "./auth.js";
 import { crmRequest } from "./crmProjectSync.js";
 import { listLeads, updateLead } from "./leads.js";
 import { listOrders } from "./orders.js";
+import { customerSalesCycle } from "./customerSalesCycle.js";
 import { customerCorrespondence } from "./customerCorrespondence.js";
 
 const field = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -81,6 +82,18 @@ export function createAdminCustomersRouter(dataDir) {
           ? [{ id, status: f.status, low: f.low, high: f.high }] : [];
       }) : null,
     })));
+  }));
+  router.get("/sales-cycle", route(async (_req, res) => {
+    const readJSON = async (file, fallback) => {
+      try { return JSON.parse(await readFile(file, "utf8")); }
+      catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
+    };
+    const [customers, orders, leads, projects, crm] = await Promise.all([
+      read(), readJSON(path.join(dataDir, "orders.json"), []), readJSON(path.join(dataDir, "leads.json"), []),
+      readJSON(path.join(dataDir, "projects.json"), []),
+      readJSON(path.join(dataDir, "..", "..", "crm", "data", "crm.json"), {}),
+    ]);
+    res.json(customerSalesCycle({ customers, orders, leads, projects, stages: crm.webOrderStages, leadStages: crm.leadStages }));
   }));
   router.get("/:id/correspondence", route(async (req, res) => {
     const customer = (await read()).find(item => item.id === req.params.id);

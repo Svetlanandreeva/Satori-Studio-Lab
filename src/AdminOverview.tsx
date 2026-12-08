@@ -1,3 +1,4 @@
+import { formatCycleDays, salesCycleBasis, useSalesCycle } from "./customerSalesCycle";
 import { adminDateKey } from "./adminDate.mjs";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CalendarDays, ClipboardList, FileText, FolderOpen, Inbox, Wallet } from "lucide-react";
@@ -108,6 +109,7 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
+  const salesCycle = useSalesCycle(token, attempt);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -162,6 +164,15 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
       </button>
     </div>
     </div>
+    <section className="overview-card overview-finance overview-sales-cycle">
+      <header className="overview-card-head"><h2>Среднее время до сделки</h2></header>
+      <p className="overview-finance-total">
+        <span>{salesCycle.failed ? "Данные недоступны" : !salesCycle.data ? "Загрузка…" :
+          `Клиентов с подтверждёнными датами: ${salesCycle.data.count}`}</span>
+        <b>{salesCycle.data?.averageDays != null ? formatCycleDays(salesCycle.data.averageDays) : "—"}</b>
+      </p>
+      <small>{salesCycleBasis}</small>
+    </section>
     <AdminAdvertising token={token} openSettings={openSettings} />
     <AdminSeasonality token={token} />
     {error && <div className="fa-error overview-error" role="alert">{error}<button type="button" className="fa-outline-button" onClick={() => retry((number) => number + 1)}>Повторить</button></div>}
