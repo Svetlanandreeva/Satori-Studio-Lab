@@ -351,3 +351,14 @@ header {border-color:color-mix(in srgb,var(--text) 24%,transparent)}
   [data-crm] nav {grid-row:2}
   [data-crm] .instrument {border-radius:18px}
 }
+
+.project-receipt-detail {
+  margin-top: 6px;
+  padding: 8px;
+  background: #e8f4eb;
+  border: 0;
+  border-radius: 9px;
+  color: #234532;
+  overflow-wrap: anywhere;
+}
+.project-receipt-detail b { color: #174b2d; }
