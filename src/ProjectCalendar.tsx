@@ -27,7 +27,17 @@ const formatDayCount = new Intl.NumberFormat("ru-RU", { style: "unit", unit: "da
 const formatDays = (days: number) => formatDayCount.format(days);
 const openSchedule = (p: Project) => !["done", "canceled", "on-hold"].includes(p.status ?? "");
 const hasRange = (p: Project) => calendarDays(p.startDate, p.dueDate) >= 0;
-const coversDay = (p: Project, date: string) => p.startDate <= date && date <= p.dueDate;
+type ScheduleRange = { project: Project; start: string; end: string; kind: "confirmed" | "plan"; batch?: BatchPlan };
+function scheduleRange(project: Project): ScheduleRange | null {
+  if (!openSchedule(project) || !Number.isFinite(dayMs(project.startDate))) return null;
+  if (hasRange(project)) return { project, start: project.startDate, end: project.dueDate, kind: "confirmed" };
+  if (project.dueDate) return null;
+  const batch = (project.batchPlans ?? []).filter(plan => plan.checkDate && plan.checkDate.slice(0, 7) === plan.month && calendarDays(project.startDate, plan.checkDate) >= 0)
+    .sort((a, b) => a.checkDate!.localeCompare(b.checkDate!))[0];
+  return batch?.checkDate ? { project, start: project.startDate, end: batch.checkDate, kind: "plan", batch } : null;
+}
+const coversDay = (range: ScheduleRange, date: string) => range.start <= date && date <= range.end;
+const rangeKinds = ["confirmed", "plan"] as const;
 
 function remainingLabel(project: Project, today: string) {
   const d = calendarDays(today, project.dueDate);
@@ -77,10 +87,13 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
 
   const last = dateKey(new Date(Date.UTC(year, monthIndex, monthLength)));
   const start = dateKey(first);
-  const ranged = projects.filter(project => openSchedule(project) && hasRange(project));
+  const ranged = projects.map(scheduleRange).filter((range): range is ScheduleRange => range !== null);
+  const rangesByProject = new Map(ranged.map(range => [range.project.id, range]));
   const monthProjects = projects.filter(project => {
     if (!openSchedule(project)) return false;
     if (hasRange(project)) return project.startDate <= last && (project.dueDate >= start || (month === today.slice(0, 7) && project.status === "in-progress"));
+    const range = rangesByProject.get(project.id);
+    if (range && range.start <= last && range.end >= start) return true;
     if (Number.isFinite(dayMs(project.startDate))) {
       return project.startDate.slice(0, 7) === month || (month === today.slice(0, 7) && project.startDate <= today);
     }
@@ -100,7 +113,7 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
   const selectedWeekend = [0, 6].includes(selectedDate.getUTCDay());
   const selectedEvents = events.get(selected) ?? [];
   const selectedProjects = ranged.filter(project => coversDay(project, selected));
-  const inProgressOnSelected = selectedProjects.filter(project => !selectedEvents.some(event => event.project.id === project.id));
+  const inProgressOnSelected = selectedProjects.filter(({ project }) => !selectedEvents.some(event => event.project.id === project.id));
 
   return <section className="fa-card project-card project-calendar" aria-labelledby="project-calendar-title">
     <div className="project-calendar-header">
@@ -126,35 +139,48 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
         const checks = checkCounts.get(key) ?? 0;
         const timed = ranged.filter(project => coversDay(project, key));
         const weekday = (index + offset) % 7;
-        const joinsLeft = index > 0 && weekday !== 0 && timed.some(p => p.startDate < key);
-        const joinsRight = index + 1 < monthLength && weekday !== 6 && timed.some(p => key < p.dueDate);
+        const displayedKinds = rangeKinds.filter(kind => timed.some(range => range.kind === kind));
         return <button key={key} type="button" className={weekend ? "weekend" : ""}
           aria-pressed={key === selected} aria-current={key === today ? "date" : undefined}
-          aria-label={`${dayLabel.format(date)}, ${weekend ? "выходной" : "рабочий день"}, событий: ${count}${timed.length ? `, проектов в графике: ${timed.length}` : ""}${checks ? `, проверок готовности: ${checks}` : ""}`}
+          aria-label={`${dayLabel.format(date)}, ${weekend ? "выходной" : "рабочий день"}, событий: ${count}${timed.length ? `, проектов в графике: ${timed.length}${displayedKinds.includes("plan") ? ", есть предварительный план" : ""}` : ""}${checks ? `, проверок готовности: ${checks}` : ""}`}
           onClick={() => setSelected(key)}>
           {index + 1}{count > 0 && <small aria-hidden="true">{count}</small>}
           {checks > 0 && <span aria-hidden="true" className="project-calendar-check-marker" />}
-          {timed.length > 0 && <span aria-hidden="true" className="project-calendar-range" data-join-left={joinsLeft} data-join-right={joinsRight} />}
+          {displayedKinds.map(kind => <span key={kind} aria-hidden="true" className="project-calendar-range project-calendar-occupancy-band" data-kind={kind}
+            data-join-left={index > 0 && weekday !== 0 && timed.some(range => range.kind === kind && range.start < key)}
+            data-join-right={index + 1 < monthLength && weekday !== 6 && timed.some(range => range.kind === kind && key < range.end)} />)}
         </button>;
       })}
     </div>
-    <p className="project-muted project-calendar-legend"><i aria-hidden="true" /> Зелёная линия — период проекта. Сб и вс выделены отдельно.
+    <p className="project-muted project-calendar-legend"><i aria-hidden="true" /> Сплошная полоса — занятые дни по подтверждённому графику.
+      <span className="project-calendar-plan-legend"><i aria-hidden="true" /> Полоса со штрихами — предварительный план первой партии.</span>
       <span className="project-calendar-check-legend"><i aria-hidden="true" /> Зелёный кружок — проверка готовности партии.</span>
     </p>
     {!busy && monthProjects.length > 0 && <section className="project-calendar-schedule" aria-label="Сроки проектов в этом месяце">
-      <h3>Сколько осталось</h3>
+      <h3>Занятость проектов</h3>
       <ul>{monthProjects.map(project => {
         const duration = calendarDays(project.startDate, project.dueDate);
         const invalidRange = Number.isFinite(duration) && duration < 0;
+        const range = rangesByProject.get(project.id);
+        const spanDays = range ? calendarDays(range.start, range.end) + 1 : 0;
+        const elapsed = range ? Math.max(0, Math.min(spanDays, calendarDays(range.start, today))) : 0;
+        const toEnd = range ? calendarDays(today, range.end) : 0;
+        const provisional = range?.kind === "plan";
         return <li key={project.id}>
           <button type="button" className="fa-outline-button" onClick={() => onOpen(project)}>
             <strong>{project.name}</strong>
-            <span className="project-calendar-schedule-meta">{hasRange(project) ? `${compactDate(project.startDate)} – ${compactDate(project.dueDate)} · всего ${formatDays(duration + 1)}` : Number.isFinite(dayMs(project.startDate)) ? `Старт: ${compactDate(project.startDate)}` : "Дата начала не задана"}</span>
-            <span className="project-calendar-remaining" data-warning={!invalidRange && calendarDays(today, project.dueDate) < 0}>{invalidRange ? "Проверь даты: сдача раньше старта" : remainingLabel(project, today)}</span>
+            <span className="project-calendar-schedule-meta">{range ? `${compactDate(range.start)} – ${compactDate(range.end)} · ${formatDays(spanDays)}` : Number.isFinite(dayMs(project.startDate)) ? `Старт: ${compactDate(project.startDate)}` : "Дата начала не задана"}</span>
+            {range && <span className="project-calendar-project-timeline" data-kind={range.kind}>
+              <span className="project-calendar-timeline-track" aria-hidden="true">
+                <span className="project-calendar-timeline-fill" style={{ width: `${100 * elapsed / spanDays}%` }} />
+              </span>
+              <span>{provisional ? `План первой партии: ${range.batch?.quantity} шт. · контроль ${compactDate(range.end)}` : "Подтверждённый график"} · прошло ${formatDays(elapsed)} из ${formatDays(spanDays)}</span>
+            </span>}
+            <span className="project-calendar-remaining" data-warning={!invalidRange && !provisional && calendarDays(today, project.dueDate) < 0}>{invalidRange ? "Проверь даты: сдача раньше старта" : provisional ? (toEnd > 0 ? `До контроля ${formatDays(toEnd)}` : toEnd === 0 ? "Контроль сегодня" : "Дата контроля прошла") : remainingLabel(project, today)}</span>
           </button>
         </li>;
       })}</ul>
-      <p className="project-muted">Счётчик в календарных днях, включая выходные.</p>
+      <p className="project-muted">Полоса отсчитывает календарные дни, включая выходные, а не процент готовых изделий.</p>
     </section>}
     {!busy && monthBatches.length > 0 && <section className="project-calendar-schedule project-calendar-batches" aria-label="Готовность партий в этом месяце">
       <h3>План готовности партий</h3>
@@ -172,7 +198,7 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
         selectedEvents.length === 0 && inProgressOnSelected.length === 0 ? <p className="project-muted">На этот день нет запланированных событий.</p> :
           <ul>{[
             ...selectedEvents,
-            ...inProgressOnSelected.map(project => ({ project, label: "В графике", key: undefined })),
+            ...inProgressOnSelected.map(({ project, kind }) => ({ project, label: kind === "plan" ? "В предварительном плане" : "В графике", key: undefined })),
           ].map(({ project, label, key }) => <li key={`${project.id}:${key ?? label}`}>
             <button type="button" className="fa-outline-button" onClick={() => onOpen(project)}>
               <span>{label}</span><strong>{project.name}</strong>
