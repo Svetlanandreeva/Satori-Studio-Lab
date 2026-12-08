@@ -174,7 +174,7 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
               <span className="project-calendar-timeline-track" aria-hidden="true">
                 <span className="project-calendar-timeline-fill" style={{ width: `${100 * elapsed / spanDays}%` }} />
               </span>
-              <span>{provisional ? `План первой партии: ${range.batch?.quantity} шт. · контроль ${compactDate(range.end)}` : "Подтверждённый график"} · прошло ${formatDays(elapsed)} из ${formatDays(spanDays)}</span>
+              <span>{provisional ? `План первой партии: ${range.batch?.quantity} шт. · контроль ${compactDate(range.end)}` : "Подтверждённый график"} · прошло {formatDays(elapsed)} из {formatDays(spanDays)}</span>
             </span>}
             <span className="project-calendar-remaining" data-warning={!invalidRange && !provisional && calendarDays(today, project.dueDate) < 0}>{invalidRange ? "Проверь даты: сдача раньше старта" : provisional ? (toEnd > 0 ? `До контроля ${formatDays(toEnd)}` : toEnd === 0 ? "Контроль сегодня" : "Дата контроля прошла") : remainingLabel(project, today)}</span>
           </button>
