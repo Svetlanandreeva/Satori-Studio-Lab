@@ -84,6 +84,19 @@ function refreshYandex(){
   }
   update();
  }
+ async function loadProjectReceipts(from,to,index){
+  try{
+   const result=await yandexGet("/project-receipts?"+new URLSearchParams({from,to}),controller.signal);
+   if(request?.controller!==controller)return;
+   if(Number.isSafeInteger(result.count)&&result.count>=0&&Number.isSafeInteger(result.amountKopecks)&&result.amountKopecks>=0){
+    yandexPeriods[index].projectReceipts=result;
+   }
+  }catch{
+   if(request?.controller!==controller)return;
+   yandexPeriods[index].projectReceipts=null;
+  }
+  update();
+ }
  async function loadImpressions(from,to,index){
   for(let attempt=0;attempt<5;attempt++){
    let stats;
@@ -100,6 +113,7 @@ function refreshYandex(){
  [[start,end],[previousStart,previousEnd]].forEach(([from,to],index)=>{
   void loadTraffic(from,to,index);
   void loadImpressions(from,to,index);
+  void loadProjectReceipts(from,to,index);
  });
 }
 const liveValue=metric=>metric?.status==="ok"&&Number.isFinite(metric.value)?metric.value:null;
@@ -110,6 +124,7 @@ function comparison(scope="Итого",name){
  if(scope==="Итого"&&name==null&&yandexPeriods){
   periods.forEach((total,index)=>{
    const report=yandexPeriods[index];
+   total.projectReceipts=report?.projectReceipts;
    total.liveClicks=liveValue(report?.clicks);
    total.liveSpend=liveValue(report?.spend);
    const direct=report?.directStats;
@@ -222,7 +237,8 @@ function metricGrid(m,p){
  function card(k){
   const delta=m[k]!=null&&p[k]!=null?m[k]-p[k]:null;
   const unit=k==="ctr"?" п. п.":rub.includes(k)?" ₽":"";
-  return '<span class="metric-label">'+metrics[k]+'</span><strong class="reading">'+format(k,m[k])+'</strong>'+
+  const label=k==="paid"&&crmToken?"Оплаты из рекламы":metrics[k];
+  return '<span class="metric-label">'+label+'</span><strong class="reading">'+format(k,m[k])+'</strong>'+
    '<div class="metric-foot"><small>Было '+format(k,p[k])+'</small>'+
    (delta==null?"":'<small class="delta">Δ '+(delta>0?"+":"")+fmt(delta,unit)+'</small>')+'</div>';
  }
@@ -237,7 +253,15 @@ function metricGrid(m,p){
   if(k==="spend"&&m.liveSpend!=null)graphic+='<small>Директ · без НДС</small>';
   if(siteVisits)graphic='<div class="card-detail">Метрика · все источники</div>';
   if(k==="leads")graphic='<div class="card-detail"><span>Квалифицировано</span><b>'+format("qualified",m.qualified)+'</b></div>';
-  if(k==="paid")graphic='<div class="card-detail"><span>Стоимость оплаты</span><b>'+format("cac",m.cac)+'</b></div>';
+  if(k==="paid"){
+   graphic='<div class="card-detail"><span>Стоимость оплаты</span><b>'+format("cac",m.cac)+'</b></div>';
+   if(crmToken){
+    const receipts=m.projectReceipts;
+    graphic+='<div class="card-detail project-receipt-detail"><span>Оплаты по проектам</span>'+
+     '<b>'+(receipts?fmt(receipts.count)+" · "+fmt(receipts.amountKopecks/100," ₽"):receipts===null?"Нет данных":"Загружаем…")+'</b>'+
+     '<small>Все источники · CRM</small></div>';
+   }
+  }
   const reading=siteVisits
    ? '<span class="metric-label">Визиты сайта</span><strong class="reading">'+fmt(m.siteVisits)+'</strong><div class="metric-foot"><small>Было '+fmt(p.siteVisits)+'</small></div>'
    : card(k);
