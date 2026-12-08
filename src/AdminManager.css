@@ -42,3 +42,21 @@
 .admin-figma .manager-script p { margin: 4px 0 8px; white-space: pre-wrap; }
 .admin-figma .manager-script span[role="status"] { margin-left: 8px; font-size: 13px; }
 .admin-figma #manager-work-queue { scroll-margin-top: 90px; }
+
+.admin-figma .manager-queue .manager-filters { grid-template-columns: minmax(0, 1fr); }
+.admin-figma .manager-start > summary, .admin-figma .manager-context > summary { cursor: pointer; font-weight: 650; color: #174875; }
+.admin-figma .manager-start[open] > summary { margin-bottom: 12px; }
+.admin-figma .manager-start[open] > :is(ol,p,details) { margin-top: 10px; }
+.admin-figma .manager-simple-row { grid-template-columns: minmax(0, 1fr); }
+.admin-figma .manager-simple-row > .manager-task-top { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 8px; }
+.admin-figma .manager-task-top strong { padding: 4px 8px; background: #e8eef5; border-radius: 6px; color: #233750; font-size: 13px; }
+.admin-figma .manager-task-details > .manager-next { padding: 9px 11px; background: #eef4fa; color: #193753; border-radius: 8px; }
+.admin-figma .manager-context p { margin: 6px 0 0; line-height: 1.5; }
+.admin-figma .manager-context ul { padding-inline-start: 22px; }
+.admin-figma .manager-simple-row > .manager-task-actions, .admin-figma .manager-result .manager-task-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.admin-figma .manager-result { background: #f0f5fa; border-radius: 10px; padding: 12px; display: grid; gap: 9px; }
+.admin-figma .manager-result label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
+.admin-figma .manager-result label span { font-weight: 400; }
+@media (max-width: 420px) {
+  .admin-figma .manager-task-actions > button:first-child { width: 100%; }
+}
