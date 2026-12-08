@@ -452,8 +452,24 @@
 .overview-progress-item :is(span,small), .overview-progress .overview-empty { color: var(--overview-muted); }
 .overview-progress-item progress { accent-color: var(--overview-accent); }
 .overview-breakdown-body { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-.overview-project-ring { flex: none; width: 79px; aspect-ratio: 1; padding: 7px; border-radius: 50%; }
-.overview-project-ring > div { height: 100%; display: grid; place-content: center; text-align: center; background: #fff; border-radius: 50%; }
+.overview-project-ring {
+  --overview-ring-size: 79px;
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 var(--overview-ring-size);
+  width: var(--overview-ring-size);
+  height: var(--overview-ring-size);
+  border-radius: 50%;
+}
+.overview-project-ring > div {
+  position: absolute;
+  inset: 7px;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  background: #fff;
+  border-radius: 50%;
+}
 .overview-project-ring strong { font-size: 23px; line-height: 1; }
 .overview-project-ring span { color: var(--overview-muted); font-size: 10px; }
 .overview-breakdown-body dl { flex: 1; min-width: 120px; margin: 0; font-size: 12px; }
