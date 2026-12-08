@@ -457,11 +457,11 @@
   color: #28497c;
 }
 
-/* Keep the dates and weekly occupancy in separate visual lanes. */
+/* Show occupancy on the day itself, without a second timeline in the grid. */
 .admin-figma .project-calendar {
   --calendar-green: #319268;
-  --calendar-confirmed: linear-gradient(90deg,#80d38f,#64c6a1);
-  --calendar-plan: linear-gradient(90deg,#cbe59a,#a8d9c5);
+  --calendar-confirmed: #a8dbbc;
+  --calendar-plan: #e6f3e5;
   --calendar-divider: color-mix(in srgb,var(--line) 57%,transparent);
   margin-bottom: 16px;
 }
@@ -476,44 +476,38 @@
   margin:8px 0 3px; border-block:1px solid var(--calendar-divider);
 }
 .project-calendar-controls strong { text-transform:capitalize; }
-.project-calendar-weekdays,.project-calendar-week,.project-calendar-week-bands {
+.project-calendar-weekdays,.project-calendar-week {
   display:grid; grid-template-columns:repeat(7,minmax(0,1fr));
 }
 .project-calendar-weekdays > span { text-align:center; padding:7px 0; color:var(--muted); font-size:.72rem; font-weight:600; }
 .project-calendar-weekdays .weekend,.project-calendar-week > button.weekend { color:var(--muted); }
-.project-calendar-week { position:relative; border-top:1px solid var(--calendar-divider); }
-.project-calendar-week:last-child { border-bottom:1px solid var(--calendar-divider); }
+.project-calendar-week { column-gap:3px; margin-bottom:3px; }
 .project-calendar-week > button {
-  position:relative; min-width:0; height:52px; border:0; border-radius:0;
-  padding:5px 0 16px; display:grid; place-items:start center;
+  position:relative; min-width:0; height:46px; border:0; border-radius:8px;
+  padding:0; display:grid; place-items:center;
   background:transparent; color:var(--ink); font-variant-numeric:tabular-nums;
 }
-.project-calendar-week > button:focus-visible { outline:2px solid var(--calendar-green); outline-offset:-2px; z-index:1; }
+.project-calendar-week > button[data-occupancy="plan"] { background:var(--calendar-plan); color:#244a39; }
+.project-calendar-week > button[data-occupancy="confirmed"] { background:var(--calendar-confirmed); color:#16402c; }
+.project-calendar-week > button[aria-pressed="true"] { box-shadow:inset 0 0 0 2px var(--calendar-green); font-weight:700; }
+.project-calendar-week > button:focus-visible { outline:2px solid var(--ink); outline-offset:-2px; }
 .project-calendar-day-number {
-  display:grid; place-items:center; width:30px; height:30px; border-radius:50%; font-size:.91rem;
+  display:grid; place-items:center; width:24px; height:24px; border-radius:50%; font-size:.91rem;
 }
-.project-calendar-week > button[aria-current="date"] .project-calendar-day-number { box-shadow:inset 0 0 0 1px var(--calendar-green); color:#17613a; font-weight:700; }
-.project-calendar-week > button[aria-pressed="true"] .project-calendar-day-number { background:#e0f2e7; color:#185b42; font-weight:700; }
+.project-calendar-week > button[aria-current="date"] .project-calendar-day-number { background:#236546; color:white; font-weight:700; }
 .project-calendar-day-dot {
-  position:absolute; top:7px; right:max(2px,calc(50% - 19px)); width:4px; height:4px;
+  position:absolute; top:4px; right:4px; width:4px; height:4px;
   border-radius:50%; background:#516687; pointer-events:none;
 }
 .project-calendar-day-dot[data-check="true"] {
   background:var(--paper); width:7px; height:7px; border:2px solid var(--calendar-green);
 }
-.project-calendar-week-bands {
-  position:absolute; inset:auto 0 5px; grid-auto-rows:5px; row-gap:2px; pointer-events:none;
-}
-.project-calendar-occupancy-band { height:5px; border-radius:99px; margin-inline:2px; }
-.project-calendar-occupancy-band[data-kind="confirmed"] { grid-row:2; background:var(--calendar-confirmed); }
-.project-calendar-occupancy-band[data-kind="plan"] { grid-row:1; background:var(--calendar-plan); }
-.project-calendar-week-bands:not(:has([data-kind="confirmed"])) .project-calendar-occupancy-band[data-kind="plan"] { grid-row:2; }
 .project-calendar-legend {
   display:flex; flex-wrap:wrap; justify-content:center; column-gap:17px; row-gap:6px;
   margin:12px 0 15px; color:var(--muted); font-size:.75rem;
 }
 .project-calendar-legend span { display:inline-flex; align-items:center; gap:5px; }
-.project-calendar-legend i { display:inline-block; width:16px; height:4px; border-radius:99px; background:var(--calendar-confirmed); }
+.project-calendar-legend i { display:inline-block; width:12px; height:10px; border-radius:3px; background:var(--calendar-confirmed); }
 .project-calendar-legend [data-legend="plan"] i { background:var(--calendar-plan); }
 .project-calendar-legend [data-legend="check"] i { width:7px; height:7px; border:2px solid var(--calendar-green); background:transparent; }
 .project-calendar-events,.project-calendar-schedule { border-top:1px solid var(--line); padding:12px 0; }
@@ -532,7 +526,7 @@
 .project-calendar-timeline-fill { display:block; height:100%; border-radius:inherit; background:var(--calendar-confirmed); }
 @media (max-width:420px) {
   .admin-figma .project-calendar .project-calendar-header h2 { font-size:clamp(.95rem,4.2vw,1.08rem); }
-  .project-calendar-week > button { height:48px; padding-top:3px; }
+  .project-calendar-week > button { height:44px; }
   .project-calendar-legend { column-gap:12px; }
 }
 
