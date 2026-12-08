@@ -8,10 +8,10 @@ import { listLeads, updateLead } from "./leads.js";
 import { listOrders } from "./orders.js";
 import { customerSalesCycle } from "./customerSalesCycle.js";
 import { customerCorrespondence } from "./customerCorrespondence.js";
+import { projectionsForCustomers } from "./customerForecasts.js";
 
 const field = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
 const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-const forecastStates = ["approved", "pending", "paused"];
 
 function customerContactRows(input) {
   if (!Array.isArray(input) || input.length > 20) return null;
@@ -69,19 +69,9 @@ export function createAdminCustomersRouter(dataDir) {
 
   router.get("/", route(async (_req, res) => {
     const customers = await read();
-    const forecasts = await readFile(path.join(dataDir, "..", "..", "crm", "data", "crm.json"), "utf8")
-      .then(raw => JSON.parse(raw).forecasts || {}).catch(() => null);
-    res.json(customers.map(customer => ({
-      ...customer,
-      forecasts: forecasts ? [
-        ...customer.orders.map(order => "web:" + order.id),
-        ...(customer.leadIds || []).map(id => "lead:" + id),
-      ].filter((id, index, ids) => ids.indexOf(id) === index).flatMap(id => {
-        const f = forecasts[id];
-        return f && forecastStates.includes(f.status) && Number.isSafeInteger(f.low) && Number.isSafeInteger(f.high)
-          ? [{ id, status: f.status, low: f.low, high: f.high }] : [];
-      }) : null,
-    })));
+    const crm = await readFile(path.join(dataDir, "..", "..", "crm", "data", "crm.json"), "utf8")
+      .then(raw => JSON.parse(raw)).catch(() => null);
+    res.json(projectionsForCustomers(customers, crm));
   }));
   router.get("/sales-cycle", route(async (_req, res) => {
     const readJSON = async (file, fallback) => {

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import "./styles/admin-customers.css";
+import { adminDateKey } from "./adminDate.mjs";
+import { money } from "./AdminProjectsPage";
+import type { Project } from "./AdminProjectsPage";
 import { formatCycleDate, formatCycleDays, salesCycleBasis, useSalesCycle } from "./customerSalesCycle";
 
 type ContactPerson = { name: string; role: string; email: string; phone: string };
 type Milestone = { id: string; date: string; subject: string; body: string; link?: string };
-type Forecast = { id: string; status: "approved" | "pending" | "paused"; low: number; high: number };
+type Forecast = { id: string; status: "approved" | "pending" | "paused"; low: number; high: number; title?: string };
 
 type Customer = {
   id: string; name: string; email: string; phone: string; crmContactId: string;
@@ -12,6 +15,7 @@ type Customer = {
   orders: { id: string; date: string }[];
   contacts?: ContactPerson[];
   events?: Milestone[];
+  leadIds?: string[];
   forecasts?: Forecast[] | null;
 };
 type Order = { id: string; projectId?: string; projectName?: string; crmNumber?: string; crmContactId?: string; customer?: { name?: string }; items?: { name: string }[]; amount?: number };
@@ -37,6 +41,9 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
   initialId: string; token: string; orders: Order[]; openOrder: (id: string) => void;
 }) {
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [projectError, setProjectError] = useState(false);
+  const [panel, setPanel] = useState<"overview" | "history" | "contacts">("overview");
   const [id, setId] = useState(initialId);
   const [search, setSearch] = useState("");
   const [newName, setNewName] = useState("");
@@ -80,6 +87,20 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
 
   useEffect(() => {
     const controller = new AbortController();
+    setProjectError(false);
+    fetch("/api/admin/projects", { signal: controller.signal, cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const value = await response.json();
+        if (!Array.isArray(value)) throw new Error();
+        if (!controller.signal.aborted) setProjects(value);
+      })
+      .catch(() => { if (!controller.signal.aborted) setProjectError(true); });
+    return () => controller.abort();
+  }, [token]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     setTimeline([]);
     setHistoryError("");
     if (id && crmContactId) {
@@ -91,6 +112,7 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
   }, [id, crmContactId, token]);
 
   useEffect(() => {
+    setPanel("overview");
     setHistoryView("events");
     setEditingEvent(null); setEventOpen(false);
     if (customer && window.matchMedia("(max-width: 760px)").matches) {
@@ -101,14 +123,14 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
   useEffect(() => { setPeople(customer?.contacts || []); }, [customer?.id, customer?.contacts]);
 
   useEffect(() => {
-    if (!id || historyView !== "mail") return;
+    if (!id || panel !== "history" || historyView !== "mail") return;
     const controller = new AbortController();
     setMail(null); setMailError("");
     request<MailHistory>(`/${id}/correspondence`, "GET", undefined, controller.signal)
       .then(result => { if (!controller.signal.aborted) setMail(result); })
       .catch(reason => { if (!controller.signal.aborted) setMailError(reason.message); });
     return () => controller.abort();
-  }, [id, historyView, token, addressSignature, mailVersion]);
+  }, [id, panel, historyView, token, addressSignature, mailVersion]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -128,6 +150,19 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
     ...(customer?.events || []).map(event => ({ ...event, timestamp: event.date, dateOnly: true })),
 
   ].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const last = history.at(-1);
+  const lastFields = linesForEvent(last?.body || "");
+  const linkedProjectIds = new Set(linkedOrders.flatMap(order => order.projectId ? [order.projectId] : []));
+  const orderIds = new Set(linkedOrders.map(order => order.id));
+  const leadIds = new Set(customer?.leadIds ?? []);
+  const clientProjects = (projects ?? []).filter(project => linkedProjectIds.has(project.id) ||
+    (!!project.orderId && orderIds.has(project.orderId)) || (!!project.leadId && leadIds.has(project.leadId)));
+  const paidTotal = (project: Project) => (project.payments ?? []).reduce((value, row) => value + row.amount, 0);
+  const actualReceived = clientProjects.reduce((value, project) => value + paidTotal(project), 0);
+  const activeProductions = clientProjects.filter(project => !["done","canceled","on-hold"].includes(project.status ?? "") && paidTotal(project) > 0);
+  const recentRequest = [...history].reverse().map(entry => linesForEvent(entry.body).get("Запрос")).find(Boolean);
+  const clientOrders = linkedOrders.filter(order => !order.projectId || !clientProjects.some(project => project.id === order.projectId || project.orderId === order.id));
+  const startEvent = () => { setPanel("history"); setHistoryView("events"); setEditingEvent(null); setEventOpen(true); };
   const entries = historyView === "events" ? history : historyView === "mail" ? [...(mail?.entries || [])].sort((a,b) => a.timestamp.localeCompare(b.timestamp)) : [...timeline].sort((a,b) => a.timestamp.localeCompare(b.timestamp));
   const primaryAddress = customer?.email || customer?.contacts?.find(person => person.email)?.email;
   const visibleContacts = customer ? customer.contacts?.length ? customer.contacts :
@@ -138,21 +173,26 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
   return <>
     <div className="fa-page-head"><div><h1>Клиенты</h1></div></div>
     {error && <p className="fa-error" role="alert">{error}</p>}
-    <form className="fa-leads-toolbar" onSubmit={event => {
-      event.preventDefault();
-      void run(async () => {
-        const created = await request<Customer>("", "POST", { name: newName });
-        setCustomers(previous => [...previous, created]);
-        setNewName("");
-        setSearch("");
-        setId(created.id);
-      });
-    }}>
+    <div className={`customer-tools${customer ? " customer-tools-selected" : ""}`}>
       <label className="fa-leads-search"><input aria-label="Поиск клиентов" placeholder="Поиск по имени, почте или телефону" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <label className="fa-leads-search"><input aria-label="Имя нового клиента" placeholder="Имя нового клиента" required maxLength={200} value={newName} onChange={event => setNewName(event.target.value)} /></label>
-      <button className="fa-primary" disabled={busy}>Добавить клиента</button>
-    </form>
-    <div className={customer ? "fa-leads-split" : "fa-leads-split fa-leads-empty"}>
+      <details className="customer-create">
+        <summary>Добавить клиента</summary>
+        <form onSubmit={event => {
+          event.preventDefault();
+          void run(async () => {
+            const created = await request<Customer>("", "POST", { name: newName });
+            setCustomers(previous => [...previous, created]);
+            setNewName("");
+            setSearch("");
+            setId(created.id);
+          });
+        }}>
+          <label className="fa-field-label">Имя нового клиента<input required maxLength={200} value={newName} onChange={event => setNewName(event.target.value)} /></label>
+          <button className="fa-primary" disabled={busy}>Сохранить клиента</button>
+        </form>
+      </details>
+    </div>
+    <div className={customer ? "fa-leads-split customer-split-selected" : "fa-leads-split fa-leads-empty"}>
       <section className="fa-card fa-inbox" aria-label="Список клиентов">
         {customers.length === 0 && <p className="fa-lead-empty">Добавьте клиента, чтобы собрать его заказы и переписку.</p>}
         {customers.filter(item => [item.name, item.email, item.phone, ...(item.contacts || []).flatMap(p => [p.name,p.email,p.phone])].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map(item =>
@@ -164,15 +204,68 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
         )}
       </section>
       {customer && <section ref={details} key={customer.id} className="fa-card fa-detail fa-customer-detail">
-        <h2>{customer.name}</h2>
-        <section aria-label="Время до сделки" className="fa-customer-cycle">
-          <h3>Время до сделки</h3>
-          <p><strong>{salesCycle.failed ? "Данные недоступны" : !salesCycle.data ? "Загрузка…" :
-            cycle?.days != null ? formatCycleDays(cycle.days) : "Недостаточно данных"}</strong></p>
-          {cycle?.days != null && cycle.inbound && cycle.paid &&
-            <p>{formatCycleDate(cycle.inbound)} → {formatCycleDate(cycle.paid)}</p>}
-          <small>{salesCycleBasis}</small>
-        </section>
+        <header className="customer-heading">
+          <button type="button" className="fa-outline-button customer-back" onClick={() => setId("")}>← К списку клиентов</button>
+          <h2>{customer.name}</h2>
+        </header>
+        <div className="customer-panel-switch" role="group" aria-label="Разделы карточки клиента">
+          {([["overview","Сводка"],["history","Переписка"],["contacts","Контакты"]] as const).map(([key,label]) =>
+            <button type="button" key={key} aria-pressed={panel === key} onClick={() => setPanel(key)}>{label}</button>)}
+        </div>
+        {panel === "overview" && <>
+          <section className="customer-brief" aria-labelledby="customer-brief-title">
+            <h3 id="customer-brief-title">Что хочет клиент</h3>
+            <p>{recentRequest || "Запрос ещё не записан."}</p>
+            {last && <p className="customer-last-event"><b>Последнее:</b> {last.subject}</p>}
+            {lastFields.get("Срок / следующий шаг") && <p className="customer-next"><b>Следующий шаг</b>{lastFields.get("Срок / следующий шаг")}</p>}
+            <button type="button" className="fa-primary" onClick={startEvent}>Записать договорённость</button>
+          </section>
+          <dl className="customer-key-figures">
+            <div><dt>В работе</dt><dd>{projectError || !projects ? "—" : activeProductions.length}</dd><small>Проектов с оплатой</small></div>
+            <div><dt>Получено</dt><dd>{projects && !projectError ? money(actualReceived) : "—"}</dd><small>По связанным проектам</small></div>
+          </dl>
+          {projectError && <p className="fa-helper" role="status">Проекты и оплаты сейчас недоступны.</p>}
+          <h3>Ожидаемые поступления</h3>
+          {customer.forecasts?.length ? <ul className="customer-finance">{customer.forecasts.map(f => <li key={f.id}>
+            <span>{f.title ? `${f.title} · ` : ""}{forecastLabels[f.status]}</span><strong>{f.low === f.high ? amount(f.low) : amount(f.low) + " – " + amount(f.high)}</strong>
+          </li>)}</ul> : <p className="fa-helper">{customer.forecasts === null ? "Прогноз из CRM пока недоступен." : "Суммы КП пока не указаны."}</p>}
+          <p className="fa-helper">Полученные оплаты и закупки вносятся в карточке проекта.</p>
+          <h3>Проекты {projects ? `· ${clientProjects.length}` : ""}</h3>
+          {clientProjects.length > 0 ? <ul className="customer-project-links">{clientProjects.map(project => <li key={project.id}>
+            <a href={`/admin?project=${encodeURIComponent(project.id)}`}>
+              <b>{project.name}</b>
+              <small>{project.status === "done" ? "Завершён" : project.status === "canceled" ? "Отменён" : project.status === "on-hold" ? "На паузе" : paidTotal(project) > 0 ? "В работе" : "Оплата не получена"}{project.price != null ? ` · ${money(project.price)}` : ""}</small>
+            </a>
+          </li>)}</ul> : projects && <p className="fa-helper">Связанных проектов пока нет.</p>}
+          <h3>Заказы · {linkedOrders.length}</h3>
+          {clientOrders.length ? clientOrders.map(order => <p key={order.id}>{order.projectId
+            ? <a className="fa-outline-button" href={`/admin?project=${encodeURIComponent(order.projectId)}`}>{label(order)}</a>
+            : <button className="fa-outline-button" type="button" onClick={() => openOrder(order.id)}>{label(order)}</button>}</p>)
+            : <p className="fa-helper">{linkedOrders.length ? "Заказы открываются из списка проектов выше." : "Заказы пока не привязаны."}</p>}
+          <details className="customer-link-order">
+            <summary>Привязать существующий заказ</summary>
+            <form onSubmit={event => {
+              event.preventDefault();
+              const value = new FormData(event.currentTarget).get("order");
+              void run(() => save({ action: "order", value }));
+            }}>
+              <label className="fa-field-label">Привязать заказ<select name="order" required defaultValue="">
+                <option value="">Выберите заказ</option>
+                {orders.filter(order => !linkedOrders.includes(order)).map(order => <option key={order.id} value={order.id}>{label(order)}</option>)}
+              </select></label>
+              <button className="fa-outline-button" disabled={busy}>Привязать</button>
+            </form>
+          </details>
+          <details className="fa-customer-cycle">
+            <summary>Время до сделки</summary>
+            <p><strong>{salesCycle.failed ? "Данные недоступны" : !salesCycle.data ? "Загрузка…" :
+              cycle?.days != null ? formatCycleDays(cycle.days) : "Недостаточно данных"}</strong></p>
+            {cycle?.days != null && cycle.inbound && cycle.paid &&
+              <p>{formatCycleDate(cycle.inbound)} → {formatCycleDate(cycle.paid)}</p>}
+            <small>{salesCycleBasis}</small>
+          </details>
+        </>}
+        {panel === "contacts" && <>
         <h3>Контакты</h3>
         {!visibleContacts.length && <p className="fa-helper">Контакты ещё не указаны.</p>}
         {!!visibleContacts.length && <ul className="customer-people">{visibleContacts.map((person, i) => <li key={i}>
@@ -199,10 +292,22 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
           <button className="fa-outline-button" disabled={busy}>Сохранить контакты</button>
         </form>
         </details>
-        <h3>Ожидаемые поступления</h3>
-        {customer.forecasts?.length ? <ul className="customer-finance">{customer.forecasts.map(f => <li key={f.id}>
-          <span>{forecastLabels[f.status]}</span><strong>{f.low === f.high ? amount(f.low) : amount(f.low) + " – " + amount(f.high)}</strong>
-        </li>)}</ul> : <p className="fa-helper">{customer.forecasts === null ? "Прогноз из CRM пока недоступен." : "В CRM нет согласованной или оценочной суммы."}</p>}
+        <h3>Telegram</h3>
+        {crmContactId && <p>Диалог привязан.</p>}
+        <button type="button" className="fa-outline-button" disabled={busy} onClick={() => void run(async () => setThreads(await request<Thread[]>("/telegram")))}>Загрузить диалоги из CRM</button>
+        {threads && (threads.length ? <form onSubmit={event => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("thread");
+          void run(() => save({ action: "telegram", value }));
+        }}>
+          <label className="fa-field-label">Диалог Telegram<select name="thread" required defaultValue={crmContactId || ""}>
+            <option value="">Выберите диалог</option>
+            {threads.map(thread => <option key={thread.id} value={thread.id}>{[thread.name, thread.handle].filter(Boolean).join(" · ") || thread.id}</option>)}
+          </select></label>
+          <button className="fa-outline-button" disabled={busy}>Связать с клиентом</button>
+        </form> : <p>В подключённой CRM пока нет диалогов Telegram.</p>)}
+        </>}
+        {panel === "history" && <>
         <h3>История переписки и договорённостей</h3>
         <div className="customer-history-switch" role="group" aria-label="Источники истории">
           {([["events","Хронология"],["mail","Почта"],["telegram","Telegram"]] as const).map(([key,label]) =>
@@ -223,8 +328,9 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
               setEditingEvent(null); setEventOpen(false);
             });
           }}>
-            <label className="fa-field-label">Дата события<input name="date" type="date" required defaultValue={editingEvent?.date} /></label>
-            <label className="fa-field-label">Название события<input name="subject" required maxLength={250} defaultValue={editingEvent?.subject} /></label>
+            <p className="fa-helper">Запиши, что просит клиент, что уже ответила и что нужно сделать дальше.</p>
+            <label className="fa-field-label">Дата события<input name="date" type="date" required defaultValue={editingEvent?.date || adminDateKey(new Date())} /></label>
+            <label className="fa-field-label">Название события<input name="subject" required maxLength={250} placeholder="Например, отправили КП, ждём согласования" defaultValue={editingEvent?.subject} /></label>
             {historyFields.map((name,index) => <label key={name} className="fa-field-label">{name}<textarea name={"part" + index} rows={2} maxLength={850} defaultValue={eventValues.get(name)} /></label>)}
             <label className="fa-field-label">Ссылка на источник (необязательно)<input name="link" type="url" defaultValue={editingEvent?.link} /></label>
             <button className="fa-primary" disabled={busy}>Сохранить событие</button>
@@ -255,35 +361,7 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
           <summary>Прежние заметки ({customer.notes.length})</summary>
           <ul>{customer.notes.map(note => <li key={note.id}><time>{new Date(note.date).toLocaleDateString("ru-RU")}</time><p>{note.text}</p></li>)}</ul>
         </details>}
-        <h3>Заказы</h3>
-        {linkedOrders.map(order => <p key={order.id}>{order.projectId
-          ? <a className="fa-outline-button" href={`/admin?project=${encodeURIComponent(order.projectId)}`}>{label(order)}</a>
-          : <button className="fa-outline-button" type="button" onClick={() => openOrder(order.id)}>{label(order)}</button>}</p>)}
-        <form onSubmit={event => {
-          event.preventDefault();
-          const value = new FormData(event.currentTarget).get("order");
-          void run(() => save({ action: "order", value }));
-        }}>
-          <label className="fa-field-label">Привязать заказ<select name="order" required defaultValue="">
-            <option value="">Выберите заказ</option>
-            {orders.filter(order => !linkedOrders.includes(order)).map(order => <option key={order.id} value={order.id}>{label(order)}</option>)}
-          </select></label>
-          <button className="fa-outline-button" disabled={busy}>Привязать</button>
-        </form>
-        <h3>Telegram</h3>
-        {crmContactId && <p>Диалог привязан.</p>}
-        <button type="button" className="fa-outline-button" disabled={busy} onClick={() => void run(async () => setThreads(await request<Thread[]>("/telegram")))}>Загрузить диалоги из CRM</button>
-        {threads && (threads.length ? <form onSubmit={event => {
-          event.preventDefault();
-          const value = new FormData(event.currentTarget).get("thread");
-          void run(() => save({ action: "telegram", value }));
-        }}>
-          <label className="fa-field-label">Диалог Telegram<select name="thread" required defaultValue={crmContactId || ""}>
-            <option value="">Выберите диалог</option>
-            {threads.map(thread => <option key={thread.id} value={thread.id}>{[thread.name, thread.handle].filter(Boolean).join(" · ") || thread.id}</option>)}
-          </select></label>
-          <button className="fa-outline-button" disabled={busy}>Связать с клиентом</button>
-        </form> : <p>В подключённой CRM пока нет диалогов Telegram.</p>)}
+        </>}
       </section>}
     </div>
   </>;

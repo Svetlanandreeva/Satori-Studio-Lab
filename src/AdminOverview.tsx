@@ -1,10 +1,12 @@
 import { formatCycleDays, salesCycleBasis, useSalesCycle } from "./customerSalesCycle";
 import { adminDateKey } from "./adminDate.mjs";
+import { groupProjectPipeline, projectReceipts } from "./adminOverviewPipeline.mjs";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CalendarDays, CalendarClock, ClipboardList, FileText, FolderOpen, Inbox, Wallet } from "lucide-react";
-import { dateLabel, money, projectStatuses } from "./AdminProjectsPage";
+import { dateLabel, money } from "./AdminProjectsPage";
 import AdminAdvertising from "./AdminAdvertising";
 import AdminSeasonality from "./AdminSeasonality";
+import { adminDestination } from "./adminNavigation.mjs";
 import type { Project } from "./AdminProjectsPage";
 import "./styles/admin-overview.css";
 
@@ -12,14 +14,63 @@ const zone = "Asia/Yekaterinburg";
 const headingDate = new Intl.DateTimeFormat("ru-RU", { timeZone: zone, day: "numeric", month: "long", year: "numeric" });
 const dayMs = 86400000;
 type DateRange = 14 | 30;
-type Destination = "leads" | "orders" | "projects" | "manager";
+type Destination = "leads" | "orders" | "projects" | "manager" | "customers";
+type Forecast = { id: string; status: "approved" | "pending" | "paused"; low: number; high: number; title?: string; quoteSent?: boolean };
+type PipelineInputs = {
+  customers: Array<{ name: string; forecasts?: Forecast[] | null }>;
+  orders: Array<{ id: string; crmStatus?: string; amount?: number }>;
+  leads: Array<{ id: string; status?: string; crmStatus?: string; isSpam?: boolean }>;
+};
+type Deal = { id: string; name: string; projectId?: string; sourceId: string; status: "approved" | "pending"; low: number; high: number };
+const formatRange = (low: number, high: number) => low === high ? money(low) : `${money(low)} – ${money(high)}`;
+
+function Pipeline({ production, approved, pending, estimates, partial, busy, go, openProject }: {
+  production: Project[]; approved: Deal[]; pending: Deal[]; estimates: Deal[]; partial: boolean; busy: boolean;
+  go: (destination: Destination) => void; openProject: (id: string) => void;
+}) {
+  const groups = [
+    { key: "production", title: "В работе", sub: "Поступило по этим проектам", empty: "Нет открытых проектов с оплатой.", rows: production.map(project => ({
+      id: project.id, projectId: project.id, name: project.name, low: projectReceipts(project), high: projectReceipts(project), sourceId: "",
+    })) },
+    { key: "approved", title: "Ждём оплату", sub: "Согласовано с клиентами", empty: "Нет зафиксированных сумм к оплате.", rows: approved },
+    { key: "pending", title: "На согласовании", sub: "Отправленные КП", empty: "Нет отправленных КП с указанной суммой.", rows: pending },
+  ];
+  return <section className="overview-pipeline" aria-labelledby="overview-pipeline-title" aria-busy={busy}>
+    <header className="overview-card-head"><h2 id="overview-pipeline-title">Проекты и сделки</h2></header>
+    <div className="overview-pipeline-grid">
+      {groups.map(({key,title,sub,empty,rows}) => {
+        const {low,high} = rows.reduce((totals,row) => ({low:totals.low + row.low, high:totals.high + row.high}), {low:0,high:0});
+        const isProduction = key === "production";
+        const count = !isProduction && busy ? "…" : !isProduction && partial && !rows.length ? "—" : rows.length;
+        return <section className="overview-card overview-pipeline-card" data-stage={key} key={key} aria-label={title}>
+          <div className="overview-pipeline-heading"><h3>{title}</h3><span aria-label={typeof count === "number" ? `Количество: ${count}` : "Количество не подтверждено"}>{count}</span></div>
+          <div className="overview-pipeline-total">{typeof count === "number" ? formatRange(low,high) : "—"}</div>
+          <p>{sub}</p>
+          {rows.length ? <ul>
+            {rows.map(row => {
+              const content = <><span>{row.name}</span><b>{formatRange(row.low,row.high)}</b><ArrowUpRight size={14} aria-hidden="true" /></>;
+              return <li key={row.id}>{row.projectId
+                ? <button type="button" onClick={() => openProject(row.projectId!)}>{content}</button>
+                : row.sourceId?.startsWith("web:")
+                  ? <a href={adminDestination("orders",undefined,row.sourceId.slice(4))}>{content}</a>
+                  : <button type="button" onClick={() => go("customers")}>{content}</button>}</li>;
+            })}
+          </ul> : <p className="overview-pipeline-empty">
+            {isProduction ? empty : busy ? "Загружаем CRM…" : partial ? "Данные не удалось проверить." : empty}
+          </p>}
+        </section>;
+      })}
+    </div>
+    {estimates.length > 0 && <details className="overview-card overview-estimates">
+      <summary>Предварительные оценки без отметки «Отправлено КП» · {estimates.length}</summary>
+      <ul>{estimates.map(row => <li key={row.id}><span>{row.name}</span><b>{formatRange(row.low,row.high)}</b></li>)}</ul>
+    </details>}
+    {partial && !busy && <p className="overview-muted" role="status">Часть данных CRM недоступна. Показываем только загруженные суммы.</p>}
+  </section>;
+}
 
 function shiftDate(date: string, days: number) {
   return new Date(Date.parse(date) + days * dayMs).toISOString().slice(0, 10);
-}
-
-function isOpen(project: Project) {
-  return project.status !== "done" && project.status !== "canceled";
 }
 
 function total(entries: Project["payments"]) {
@@ -41,14 +92,14 @@ function Schedule({ projects, today, open }: { projects: Project[]; today: strin
 
   return <section className="overview-card overview-schedule">
     <header className="overview-card-head">
-      <h2><CalendarDays size={19} /> Сроки проектов</h2>
+      <h2><CalendarDays size={19} /> Сроки оплаченных проектов</h2>
       <div className="overview-range" role="group" aria-label="Период календаря">
         {([14, 30] as const).map((days) => <button type="button" key={days} aria-pressed={range === days} onClick={() => setRange(days)}>
           {days} дней
         </button>)}
       </div>
     </header>
-    {slots.length === 0 ? <p className="overview-empty">На ближайшие {range} дней нет открытых проектов с датами.</p> : <>
+    {slots.length === 0 ? <p className="overview-empty">На ближайшие {range} дней нет оплаченных проектов с датами.</p> : <>
       <div className="overview-ticks" aria-hidden="true">
         {ticks.map((index) => <span key={index} style={{ left: `${100 * index / (range - 1)}%` }}>{dateLabel(shiftDate(today, index)).slice(0, 5)}</span>)}
       </div>
@@ -65,14 +116,17 @@ function Schedule({ projects, today, open }: { projects: Project[]; today: strin
   </section>;
 }
 
-const projectColors = ["#add6ba", "#f0a1a8", "#c8b3db", "#73707d"];
+const projectColors = ["#add6ba", "#f0a1a8", "#e7d0ac", "#c8b3db", "#73707d"];
 
-function ProjectBreakdown({ projects, open, overdue }: { projects: Project[]; open: Project[]; overdue: Project[] }) {
+function ProjectBreakdown({ projects, productionCount, overdueCount }: { projects: Project[]; productionCount: number; overdueCount: number }) {
+  const completed = projects.filter(project => project.status === "done").length;
+  const canceled = projects.filter(project => project.status === "canceled").length;
   const groups = [
-    { label: "Открыто без просрочки", count: open.length - overdue.length },
-    { label: "Просрочено", count: overdue.length },
-    { label: "Завершено", count: projects.filter(project => project.status === "done").length },
-    { label: "Отменено", count: projects.filter(project => project.status === "canceled").length },
+    { label: "В работе без просрочки", count: productionCount - overdueCount },
+    { label: "В работе, просрочено", count: overdueCount },
+    { label: "Вне производства", count: projects.length - productionCount - completed - canceled },
+    { label: "Завершено", count: completed },
+    { label: "Отменено", count: canceled },
   ];
   let position = 0;
   const segments = groups.map(({ count }, index) => {
@@ -108,35 +162,51 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
 }) {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState("");
+  const [pipelineInputs, setPipelineInputs] = useState<PipelineInputs | null>(null);
+  const [pipelinePartial, setPipelinePartial] = useState(false);
   const [attempt, retry] = useState(0);
   const salesCycle = useSalesCycle(token, attempt);
 
   useEffect(() => {
     const controller = new AbortController();
     setError("");
-    fetch("/api/admin/projects", {
-      signal: controller.signal, cache: "no-store", headers: { Authorization: `Bearer ${token}` },
-    }).then(async (response) => {
-      if (!response.ok) throw new Error("Не удалось загрузить проекты.");
+    setPipelineInputs(null);
+    setPipelinePartial(false);
+    const get = async (name: string) => {
+      const response = await fetch(`/api/admin/${name}`, {
+        signal: controller.signal, cache: "no-store", headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Данные не загрузились");
       const items = await response.json();
-      if (!Array.isArray(items)) throw new Error("Не удалось загрузить проекты.");
+      if (!Array.isArray(items)) throw new Error("Некорректные данные");
+      return items;
+    };
+    void get("projects").then(items => {
       if (!controller.signal.aborted) setProjects(items);
     }).catch(() => {
       if (!controller.signal.aborted) setError("Не удалось загрузить проекты.");
+    });
+    void Promise.allSettled([get("customers"),get("orders"),get("leads")]).then(results => {
+      if (controller.signal.aborted) return;
+      const [customers, orders, leads] = results.map(result => result.status === "fulfilled" ? result.value : []);
+      setPipelinePartial(results.some(result => result.status === "rejected") || customers.some(customer => customer.forecasts === null));
+      setPipelineInputs({ customers, orders, leads });
     });
     return () => controller.abort();
   }, [token, attempt]);
 
   const now = new Date();
   const today = adminDateKey(now);
-  const open = (projects ?? []).filter(isOpen);
-  const overdue = open.filter((project) => project.dueDate && project.dueDate < today);
-  const ordered = [...open].sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999"));
+  const pipeline = groupProjectPipeline({ projects: projects ?? [], ...pipelineInputs });
+  const overdue = pipeline.production.filter((project: Project) => project.dueDate && project.dueDate < today);
+  const ordered = [...pipeline.production].sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999"));
   const finance = (projects ?? []).reduce((summary, project) => {
     const received = total(project.payments);
     summary.received += received;
     summary.spent += total(project.expenses);
-    if (isOpen(project) && project.price != null) summary.toReceive += Math.max(0, project.price - received);
+    if (!["done", "canceled", "on-hold"].includes(project.status ?? "") && received > 0 && project.price != null) {
+      summary.toReceive += Math.max(0, project.price - received);
+    }
     return summary;
   }, { received: 0, spent: 0, toReceive: 0 });
   const documents = (projects ?? []).flatMap((project) => project.documents.map((file) => ({ ...file, project })))
@@ -156,8 +226,8 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
         <strong>{newOrders}</strong><ArrowUpRight className="overview-shortcut-arrow" size={16} aria-hidden="true" />
       </button>
       <button type="button" className="overview-card overview-counter" onClick={() => go("projects")}>
-        <span><FolderOpen size={17} aria-hidden="true" /> Открытые проекты</span>
-        <strong>{projects ? open.length : "—"}</strong>
+        <span><FolderOpen size={17} aria-hidden="true" /> Проекты в работе</span>
+        <strong>{projects ? pipeline.production.length : "—"}</strong>
         {overdue.length > 0 && <small className="overview-overdue">Просрочено: {overdue.length}</small>}
         <ArrowUpRight className="overview-shortcut-arrow" size={16} aria-hidden="true" />
       </button>
@@ -168,13 +238,14 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
     </nav>
     {error && <div className="fa-error overview-error" role="alert">{error}<button type="button" className="fa-outline-button" onClick={() => retry((number) => number + 1)}>Повторить</button></div>}
     {!projects && !error && <p className="overview-empty" role="status">Загрузка проектов…</p>}
+    {projects && <Pipeline {...pipeline} partial={pipelinePartial} busy={!pipelineInputs} go={go} openProject={openProject} />}
     {projects && <div className="overview-grid">
       <section className="overview-card overview-finance overview-finance-primary">
         <header className="overview-card-head"><h2><Wallet size={19} aria-hidden="true" /> Финансы проектов</h2></header>
-        <p className="overview-finance-total"><span>К получению по открытым проектам</span><b>{money(finance.toReceive)}</b></p>
-        <dl><div><dt>Получено</dt><dd>{money(finance.received)}</dd></div><div><dt>Потрачено</dt><dd>{money(finance.spent)}</dd></div></dl>
+        <p className="overview-finance-total"><span>Осталось получить по проектам в работе</span><b>{money(finance.toReceive)}</b></p>
+        <dl><div><dt>Всего получено</dt><dd>{money(finance.received)}</dd></div><div><dt>Всего потрачено</dt><dd>{money(finance.spent)}</dd></div></dl>
       </section>
-      <Schedule projects={open} today={today} open={openProject} />
+      <Schedule projects={pipeline.production} today={today} open={openProject} />
       <section className="overview-card overview-progress">
         <header className="overview-card-head">
           <h2>Ход работ</h2>
@@ -185,13 +256,13 @@ export default function AdminOverview({ token, unread, newOrders, go, openProjec
           const done = steps.filter((step) => step.status === "done").length;
           return <button type="button" className="overview-progress-item" key={project.id} onClick={() => openProject(project.id)}>
             <strong>{project.name} <ArrowUpRight size={15} /></strong>
-            <span>{projectStatuses[project.status ?? ""]}{project.dueDate && project.dueDate < today ? " · Просрочен" : ""}</span>
+            <span>Оплата получена{project.dueDate && project.dueDate < today ? " · Просрочен" : ""}</span>
             {steps.length ? <><progress max={steps.length} value={done} aria-label={`Готово этапов: ${done} из ${steps.length}`} /><small>Готово {done} из {steps.length}</small></>
               : <small>Этапы ещё не добавлены</small>}
           </button>;
-        })}</div> : <p className="overview-empty">Открытых проектов пока нет.</p>}
+        })}</div> : <p className="overview-empty">Нет проектов в работе с подтверждённой оплатой.</p>}
       </section>
-      <ProjectBreakdown projects={projects} open={open} overdue={overdue} />
+      <ProjectBreakdown projects={projects} productionCount={pipeline.production.length} overdueCount={overdue.length} />
       <section className="overview-card overview-documents">
         <header className="overview-card-head"><h2><FileText size={19} /> Документы проектов</h2></header>
         {documents.length ? <ul>{documents.map((file) => <li key={file.id}>
