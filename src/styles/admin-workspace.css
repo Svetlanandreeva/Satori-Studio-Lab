@@ -322,37 +322,7 @@
   outline: 2px solid #3263ba;
   outline-offset: 3px;
 }
-.admin-figma .overview-bento { display:grid; gap:14px; margin-bottom:16px; }
-.admin-figma .overview-bento:has(.overview-project-breakdown) { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); }
-.admin-figma .overview-bento .overview-shortcuts { display:grid; grid-template-columns:1fr; gap:10px; margin:0; }
-.admin-figma .overview-bento .overview-counter { min-height:0; padding:14px 18px; color:#192d50; border-color:transparent; }
-.admin-figma .overview-bento .overview-counter:nth-child(1) { background:#d6e8ff; }
-.admin-figma .overview-bento .overview-counter:nth-child(2) { background:#e9f8cf; }
-.admin-figma .overview-bento .overview-counter:nth-child(3) { background:#dcf4f0; }
-.admin-figma .overview-bento .overview-counter :is(span,small,strong) { color:inherit; }
-.admin-figma .overview-project-breakdown {
-  background: linear-gradient(145deg,#171b43 6%,#214984 100%);
-  border:0;
-  color:#fff;
-  padding:clamp(18px,3vw,30px);
-}
-.admin-figma .overview-project-breakdown h2 { color:#fff; }
-.overview-breakdown-body { display:flex; flex-wrap:wrap; align-items:center; gap:clamp(16px,3vw,28px); padding-top:14px; }
-.overview-project-ring { --ring-size:clamp(105px,12vw,158px); width:var(--ring-size); height:var(--ring-size); flex:none; align-self:center; box-sizing:border-box; border-radius:50%; padding:11px; }
-.overview-project-ring > div { height:100%; display:grid; place-content:center; text-align:center; background:#192c56; border-radius:50%; }
-.overview-project-ring strong { font-size:clamp(26px,4vw,48px); line-height:1; }
-.overview-project-ring span { font-size:.8rem; color:#d5e5ff; }
-.overview-breakdown-body dl { flex:1; min-width:140px; margin:0; }
-.overview-breakdown-body dl > div,.overview-breakdown-body dt { display:flex; align-items:center; gap:8px; }
-.overview-breakdown-body dl > div { justify-content:space-between; padding:5px 0; }
-.overview-breakdown-body dd { margin:0; font-weight:700; }
-.overview-breakdown-body dt i { width:9px; height:9px; border-radius:50%; }
 .admin-figma .fa-work:has(.fa-advertising-cabinet) main { background:var(--bg); }
-@media (max-width:760px) {
-  .admin-figma .overview-bento:has(.overview-project-breakdown) { grid-template-columns:minmax(0,1fr); }
-  .admin-figma .overview-bento .overview-shortcuts { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .admin-figma .overview-bento .overview-counter { padding:12px; }
-}
 
 @media (max-width: 760px) {
   .admin-figma .fa-crm-summary-mode > .fa-page-head { margin-bottom: 12px; }
