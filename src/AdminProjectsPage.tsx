@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ArrowLeft, Download, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import "./styles/admin-projects.css";
-import ProjectCalendar from "./ProjectCalendar";
+import ProjectCalendar, { batchPlanLabel, STANDARD_PRODUCTION_DAYS } from "./ProjectCalendar";
 import ProjectShipment, { normalizeWaybill, ProjectDeliveryStatus } from "./ProjectShipment";
 
 const endpoint = "/api/admin/projects";
@@ -31,6 +31,8 @@ type DraftStep = Step & { key: string };
 type Entry = { label: string; date: string; amount: number; syncSource?: "crm"; excludeFromPayroll?: boolean };
 type Contact = { name: string; details: string };
 type DraftContact = Contact & { key: string };
+export type BatchPlan = { month: string; quantity: number; timing: "within-month" | "by-month-end" };
+type DraftBatchPlan = Omit<BatchPlan, "quantity"> & { key: string; quantity: string };
 type ProjectFields = {
   name: string;
   status?: ProjectStatus;
@@ -42,6 +44,7 @@ type ProjectFields = {
   startDate: string;
   dueDate: string;
   shipmentDate?: string;
+  batchPlans?: BatchPlan[];
   waybill?: string;
   budget: number | null;
   price: number | null;
@@ -52,7 +55,7 @@ type ProjectFields = {
 type DocumentFile = { id: string; name: string; size: number; createdAt?: string };
 export type Project = ProjectFields & { id: string; revision: number; documents: DocumentFile[]; crmDealId?: string; crmSync?: { state: string; message?: string; at?: string } };
 type DraftEntry = Omit<Entry, "amount"> & { amount: string; key: string };
-type Draft = Omit<ProjectFields, "status" | "notes" | "steps" | "contacts" | "budget" | "price" | "expenses" | "payments" | "shipmentDate" | "waybill" | "payrollMasters"> & {
+type Draft = Omit<ProjectFields, "status" | "notes" | "steps" | "contacts" | "budget" | "price" | "expenses" | "payments" | "shipmentDate" | "waybill" | "payrollMasters" | "batchPlans"> & {
   orderId: string;
   status: ProjectStatus;
   notes: string;
@@ -63,6 +66,7 @@ type Draft = Omit<ProjectFields, "status" | "notes" | "steps" | "contacts" | "bu
   expenses: DraftEntry[];
   payments: DraftEntry[];
   payrollMasters: string;
+  batchPlans: DraftBatchPlan[];
   shipmentDate: string;
   waybill: string;
 };
@@ -91,6 +95,7 @@ function toDraft(project?: Project): Draft {
     orderId: project?.orderId ?? "",
     startDate: project?.startDate ?? "",
     dueDate: project?.dueDate ?? "",
+    batchPlans: (project?.batchPlans ?? []).map(plan => ({ ...plan, key: crypto.randomUUID(), quantity: String(plan.quantity) })),
     shipmentDate: project?.shipmentDate ?? "",
     waybill: project?.waybill ?? "",
     budget: project?.budget != null ? String(project.budget / 100) : "",
@@ -220,9 +225,15 @@ function ProjectSummary({ project, orders, token, busy, download }: {
           <div><dt>Заказ</dt><dd>{project.orderId ? orderLabel(orders.find((order) => order.id === project.orderId) ?? { id: project.orderId }) : "Пока не привязан"}</dd></div>
           <div><dt>Дата начала</dt><dd>{dateLabel(project.startDate)}</dd></div>
           <div><dt>Срок сдачи</dt><dd>{dateLabel(project.dueDate)}</dd></div>
+          <div><dt>Стандарт производства</dt><dd>{STANDARD_PRODUCTION_DAYS} рабочий день</dd></div>
           <div><dt>Бюджет расходов</dt><dd>{project.budget == null ? "—" : money(project.budget)}</dd></div>
           <div><dt>Сумма по договору</dt><dd>{project.price == null ? "—" : money(project.price)}</dd></div>
         </dl>
+        {!!project.batchPlans?.length && <div className="project-batch-plan-summary">
+          <h3>План готовности партий</h3>
+          <ul>{project.batchPlans.map((plan, index) => <li key={index}>{batchPlanLabel(plan)}</li>)}</ul>
+          <p className="project-muted">Это ориентиры готовности, не даты доставки.</p>
+        </div>}
         {project.notes && <p className="project-summary-notes">{project.notes}</p>}
       </section>
       <ProjectShipment key={project.id} token={token} date={project.shipmentDate ?? ""}
@@ -557,6 +568,7 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
     const payload = {
       ...draft,
       waybill: normalizeWaybill(draft.waybill),
+      batchPlans: draft.batchPlans.map(({ month, quantity, timing }) => ({ month, quantity: Number(quantity), timing })),
       contacts: draft.contacts.map(({ name, details }) => ({ name: name.trim(), details: details.trim() }))
         .filter(({ name, details }) => name || details),
       steps: draft.steps.map(({ name, status, notes }) => ({ name, status, notes })),
@@ -756,6 +768,30 @@ export default function AdminProjectsPage({ token, leads, orders, onOrderChanged
                 </Field>
               </div>
             </div>
+          </section>
+          <section className="fa-card project-card project-batch-editor">
+            <div className="project-card-head"><h2>План готовности партий</h2>
+              <button type="button" className="fa-outline-button" disabled={draft.batchPlans.length >= 12}
+                onClick={() => edit({ batchPlans: [...draft.batchPlans, { key: crypto.randomUUID(), month: "", quantity: "", timing: "within-month" }] })}>
+                <Plus size={16}/> Добавить партию
+              </button>
+            </div>
+            <p className="project-muted">Стандарт: {STANDARD_PRODUCTION_DAYS} рабочий день. Здесь указываем план по месяцам, не подтверждённую дату сдачи или доставки.</p>
+            {draft.batchPlans.map((plan, index) => {
+              const updatePlan = (changes: Partial<DraftBatchPlan>) => edit({
+                batchPlans: draft.batchPlans.map(item => item.key === plan.key ? { ...item, ...changes } : item),
+              });
+              return <div className="project-batch-fields" key={plan.key}>
+                <Field label={`Месяц партии ${index + 1}`}><input required type="month" min="1000-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="ГГГГ-ММ" value={plan.month} onChange={event => updatePlan({ month: event.target.value })}/></Field>
+                <Field label={`Количество, шт. (партия ${index + 1})`}><input required type="number" min={1} max={1000000} step={1} value={plan.quantity} onChange={event => updatePlan({ quantity: event.target.value })}/></Field>
+                <Field label={`Готовность партии ${index + 1}`}><select value={plan.timing} onChange={event => updatePlan({ timing: event.target.value as BatchPlan["timing"] })}>
+                  <option value="within-month">В течение месяца</option>
+                  <option value="by-month-end">До конца месяца</option>
+                </select></Field>
+                <button type="button" className="fa-outline-button" aria-label={`Удалить партию ${index + 1}`}
+                  onClick={() => edit({ batchPlans: draft.batchPlans.filter(item => item.key !== plan.key) })}><Trash2 size={16}/></button>
+              </div>;
+            })}
           </section>
           <ProjectShipment key={selected?.id ?? "new"} token={token} date={draft.shipmentDate} waybill={draft.waybill}
             onDate={(shipmentDate) => edit({ shipmentDate })} onWaybill={(waybill) => edit({ waybill })} />

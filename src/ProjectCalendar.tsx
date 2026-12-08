@@ -1,7 +1,16 @@
 import { adminDateKey } from "./adminDate.mjs";
 import { useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import type { Project } from "./AdminProjectsPage";
+import type { BatchPlan, Project } from "./AdminProjectsPage";
+
+export const STANDARD_PRODUCTION_DAYS = 21;
+const genitiveMonths = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const prepMonths = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
+export function batchPlanLabel(plan: BatchPlan) {
+  const [year, month] = plan.month.split("-");
+  const index = Number(month) - 1;
+  return `${plan.quantity} шт. ${plan.timing === "by-month-end" ? "до конца " + genitiveMonths[index] : "в " + prepMonths[index]} ${year}`;
+}
 
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
 const todayKey = adminDateKey;
@@ -68,6 +77,9 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
     return Number.isFinite(dayMs(project.dueDate)) && project.dueDate.slice(0, 7) === month;
   }).sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || a.name.localeCompare(b.name, "ru"));
 
+  const monthBatches = projects.filter(openSchedule).flatMap(project =>
+    (project.batchPlans ?? []).filter(plan => plan.month === month).map(plan => ({ project, plan })));
+
   function goMonth(direction: number) {
     const next = dateKey(new Date(Date.UTC(year, monthIndex + direction, 1)));
     setMonth(next.slice(0, 7));
@@ -129,6 +141,16 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
         </li>;
       })}</ul>
       <p className="project-muted">Счётчик в календарных днях, включая выходные.</p>
+    </section>}
+    {!busy && monthBatches.length > 0 && <section className="project-calendar-schedule project-calendar-batches" aria-label="Готовность партий в этом месяце">
+      <h3>План готовности партий</h3>
+      <ul>{monthBatches.map(({ project, plan }, index) => <li key={`${project.id}:${index}`}>
+        <button type="button" className="fa-outline-button" onClick={() => onOpen(project)}>
+          <strong>{project.name}</strong>
+          <span className="project-calendar-schedule-meta">{batchPlanLabel(plan)}</span>
+        </button>
+      </li>)}</ul>
+      <p className="project-muted">План по месяцам, не подтверждённая дата сдачи или доставки.</p>
     </section>}
     <div className="project-calendar-events">
       <h3>{dayLabel.format(selectedDate)} · {selectedWeekend ? "выходной" : "рабочий день"}</h3>

@@ -507,3 +507,14 @@
 @media (max-width: 420px) {
   .project-calendar-schedule .fa-outline-button { grid-template-columns: minmax(0,1fr); }
 }
+
+.project-batch-plan-summary { margin: 12px 0; }
+.project-batch-plan-summary h3 { margin: 0 0 6px; font-size: 1rem; }
+.project-batch-plan-summary ul { margin: 0 0 6px; padding-left: 1.25rem; }
+.project-batch-editor .project-batch-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) auto; gap: 8px; align-items: end; margin: 8px 0; }
+.project-batch-fields input, .project-batch-fields select { width: 100%; min-width: 0; }
+.project-calendar-batches { border-top: 1px solid var(--line); }
+@media (max-width: 600px) {
+  .project-batch-editor .project-batch-fields { grid-template-columns: minmax(0,1fr); }
+  .project-batch-fields > button { justify-self: start; }
+}
