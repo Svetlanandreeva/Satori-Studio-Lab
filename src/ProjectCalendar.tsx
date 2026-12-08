@@ -5,6 +5,28 @@ import type { Project } from "./AdminProjectsPage";
 
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
 const todayKey = adminDateKey;
+const DAY_MS = 86_400_000;
+const dayMs = (date: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return NaN;
+  const parsed = Date.parse(`${date}T00:00:00Z`);
+  return Number.isFinite(parsed) && dateKey(new Date(parsed)) === date ? parsed : NaN;
+};
+const calendarDays = (from: string, to: string) => (dayMs(to) - dayMs(from)) / DAY_MS;
+const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: "UTC" });
+const compactDate = (date: string) => shortDate.format(new Date(dayMs(date)));
+const formatDayCount = new Intl.NumberFormat("ru-RU", { style: "unit", unit: "day", unitDisplay: "short" });
+const formatDays = (days: number) => formatDayCount.format(days);
+const openSchedule = (p: Project) => !["done", "canceled", "on-hold"].includes(p.status ?? "");
+const hasRange = (p: Project) => calendarDays(p.startDate, p.dueDate) >= 0;
+const coversDay = (p: Project, date: string) => p.startDate <= date && date <= p.dueDate;
+
+function remainingLabel(project: Project, today: string) {
+  const d = calendarDays(today, project.dueDate);
+  if (!Number.isFinite(d)) return "Срок сдачи не задан";
+  if (d === 0) return "Сдача сегодня";
+  if (d < 0) return `Просрочено на ${formatDays(-d)}`;
+  return `Осталось ${formatDays(d)}`;
+}
 const monthLabel = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
 const dayLabel = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "UTC" });
 const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -34,6 +56,18 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
     }
   }
 
+  const last = dateKey(new Date(Date.UTC(year, monthIndex, monthLength)));
+  const start = dateKey(first);
+  const ranged = projects.filter(project => openSchedule(project) && hasRange(project));
+  const monthProjects = projects.filter(project => {
+    if (!openSchedule(project)) return false;
+    if (hasRange(project)) return project.startDate <= last && (project.dueDate >= start || (month === today.slice(0, 7) && project.status === "in-progress"));
+    if (Number.isFinite(dayMs(project.startDate))) {
+      return project.startDate.slice(0, 7) === month || (month === today.slice(0, 7) && project.startDate <= today);
+    }
+    return Number.isFinite(dayMs(project.dueDate)) && project.dueDate.slice(0, 7) === month;
+  }).sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || a.name.localeCompare(b.name, "ru"));
+
   function goMonth(direction: number) {
     const next = dateKey(new Date(Date.UTC(year, monthIndex + direction, 1)));
     setMonth(next.slice(0, 7));
@@ -43,6 +77,8 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
   const selectedDate = new Date(`${selected}T00:00:00Z`);
   const selectedWeekend = [0, 6].includes(selectedDate.getUTCDay());
   const selectedEvents = events.get(selected) ?? [];
+  const selectedProjects = ranged.filter(project => coversDay(project, selected));
+  const inProgressOnSelected = selectedProjects.filter(project => !selectedEvents.some(event => event.project.id === project.id));
 
   return <section className="fa-card project-card project-calendar" aria-labelledby="project-calendar-title">
     <div className="project-calendar-header">
@@ -65,20 +101,43 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
         const key = dateKey(date);
         const weekend = (index + offset) % 7 >= 5;
         const count = events.get(key)?.length ?? 0;
+        const timed = ranged.filter(project => coversDay(project, key));
+        const weekday = (index + offset) % 7;
+        const joinsLeft = index > 0 && weekday !== 0 && timed.some(p => p.startDate < key);
+        const joinsRight = index + 1 < monthLength && weekday !== 6 && timed.some(p => key < p.dueDate);
         return <button key={key} type="button" className={weekend ? "weekend" : ""}
           aria-pressed={key === selected} aria-current={key === today ? "date" : undefined}
-          aria-label={`${dayLabel.format(date)}, ${weekend ? "выходной" : "рабочий день"}, событий: ${count}`}
+          aria-label={`${dayLabel.format(date)}, ${weekend ? "выходной" : "рабочий день"}, событий: ${count}${timed.length ? `, проектов в графике: ${timed.length}` : ""}`}
           onClick={() => setSelected(key)}>
           {index + 1}{count > 0 && <small aria-hidden="true">{count}</small>}
+          {timed.length > 0 && <span aria-hidden="true" className="project-calendar-range" data-join-left={joinsLeft} data-join-right={joinsRight} />}
         </button>;
       })}
     </div>
-    <p className="project-muted project-calendar-legend">Пн–пт — рабочие дни. Сб–вс выделены как выходные.</p>
+    <p className="project-muted project-calendar-legend"><i aria-hidden="true" /> Зелёная линия — период проекта. Сб и вс выделены отдельно.</p>
+    {!busy && monthProjects.length > 0 && <section className="project-calendar-schedule" aria-label="Сроки проектов в этом месяце">
+      <h3>Сколько осталось</h3>
+      <ul>{monthProjects.map(project => {
+        const duration = calendarDays(project.startDate, project.dueDate);
+        const invalidRange = Number.isFinite(duration) && duration < 0;
+        return <li key={project.id}>
+          <button type="button" className="fa-outline-button" onClick={() => onOpen(project)}>
+            <strong>{project.name}</strong>
+            <span className="project-calendar-schedule-meta">{hasRange(project) ? `${compactDate(project.startDate)} – ${compactDate(project.dueDate)} · всего ${formatDays(duration + 1)}` : Number.isFinite(dayMs(project.startDate)) ? `Старт: ${compactDate(project.startDate)}` : "Дата начала не задана"}</span>
+            <span className="project-calendar-remaining" data-warning={!invalidRange && calendarDays(today, project.dueDate) < 0}>{invalidRange ? "Проверь даты: сдача раньше старта" : remainingLabel(project, today)}</span>
+          </button>
+        </li>;
+      })}</ul>
+      <p className="project-muted">Счётчик в календарных днях, включая выходные.</p>
+    </section>}
     <div className="project-calendar-events">
       <h3>{dayLabel.format(selectedDate)} · {selectedWeekend ? "выходной" : "рабочий день"}</h3>
       {busy ? <p className="project-muted" role="status">Загружаем проекты…</p> :
-        selectedEvents.length === 0 ? <p className="project-muted">На этот день нет запланированных событий.</p> :
-          <ul>{selectedEvents.map(({ project, label }) => <li key={`${project.id}:${label}`}>
+        selectedEvents.length === 0 && inProgressOnSelected.length === 0 ? <p className="project-muted">На этот день нет запланированных событий.</p> :
+          <ul>{[
+            ...selectedEvents,
+            ...inProgressOnSelected.map(project => ({ project, label: "В графике" })),
+          ].map(({ project, label }) => <li key={`${project.id}:${label}`}>
             <button type="button" className="fa-outline-button" onClick={() => onOpen(project)}>
               <span>{label}</span><strong>{project.name}</strong>
             </button>
