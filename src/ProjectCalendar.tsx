@@ -1,5 +1,5 @@
 import { adminDateKey } from "./adminDate.mjs";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, MoveHorizontal } from "lucide-react";
 import type { BatchPlan, Project } from "./AdminProjectsPage";
 
@@ -54,6 +54,12 @@ function dailyCapacity(ranges: ScheduleRange[]) {
   return { slots, excess, summary };
 }
 
+function deadlineUrgency(project: Project, today: string) {
+  const days = calendarDays(today, project.dueDate);
+  if (!Number.isFinite(days)) return undefined;
+  return days <= 3 ? "urgent" : days <= 7 ? "near" : "normal";
+}
+
 function remainingLabel(project: Project, today: string) {
   const d = calendarDays(today, project.dueDate);
   if (!Number.isFinite(d)) return "Срок сдачи не задан";
@@ -72,7 +78,7 @@ function placeTimelineDate(scroller: HTMLDivElement | null, date: string) {
   const pinned = scroller.querySelector<HTMLElement>(".project-timeline-corner");
   if (target && pinned) {
     scroller.scrollLeft += target.getBoundingClientRect().left - scroller.getBoundingClientRect().left
-      - pinned.offsetWidth - target.offsetWidth;
+      - scroller.clientLeft - pinned.offsetWidth;
   } else scroller.scrollLeft = 0;
 }
 
@@ -95,6 +101,7 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
   const monthIndex = first.getUTCMonth();
   const offset = (first.getUTCDay() + 6) % 7;
   const monthLength = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const daysFromToday = month === today.slice(0, 7) ? monthLength - Number(today.slice(-2)) + 1 : monthLength;
   const events = new Map<string, { project: Project; label: string; key?: string }[]>();
   const checkCounts = new Map<string, number>();
   for (const project of projects) {
@@ -200,7 +207,9 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
       {view === "timeline" && <p className="project-timeline-hint"><MoveHorizontal size={14} aria-hidden="true" /> Листай даты</p>}
     </div>
     {view === "timeline" ? <>
-      <div ref={timelineRef} className="project-timeline-scroll" tabIndex={0} role="region" aria-label="График проектов по дням">
+      <div ref={timelineRef} className="project-timeline-scroll"
+        style={{ "--timeline-days-ahead": daysFromToday } as CSSProperties}
+        tabIndex={0} role="region" aria-label="График проектов по дням">
         <table className="project-timeline-table" aria-label={`График проектов: ${monthLabel.format(first)}`}>
           <thead><tr>
             <th scope="col" className="project-timeline-corner"><span>Проекты</span><small>3 места в день</small></th>
@@ -218,12 +227,16 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
           </tr></thead>
           <tbody>{timelineProjects.map(project => {
             const range = rangesByProject.get(project.id);
+            const urgency = deadlineUrgency(project, today);
             const label = range
               ? `${range.kind === "plan" ? "План: " : ""}${compactDate(range.start)} – ${compactDate(range.end)}`
-              : "Только отдельные даты";
+              : urgency ? `Сдача: ${compactDate(project.dueDate)}` : "Только отдельные даты";
             return <tr key={project.id}>
               <th scope="row" className="project-timeline-project">
-                <button type="button" onClick={() => onOpen(project)}><strong>{project.name}</strong><small>{label}</small></button>
+                <button type="button" onClick={() => onOpen(project)}>
+                  <strong>{project.name}</strong><small>{label}</small>
+                  {urgency && <small className="project-timeline-deadline-text" data-urgency={urgency}>{remainingLabel(project, today)}</small>}
+                </button>
               </th>
               {days.map(day => {
                 const active = range && coversDay(range, day.key);
@@ -231,9 +244,9 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
                 const check = dayEvents.some(event => event.key?.startsWith("batch-check-"));
                 const eventLabels = dayEvents.map(event => event.label).join(", ");
                 return <td key={day.key} data-weekend={day.weekday >= 5} data-week-start={day.weekday === 0} data-selected={day.key === selected} title={eventLabels || undefined}>
-                  {active && <span aria-hidden="true" className="project-timeline-bar" data-kind={range.kind}
+                  {active && <span aria-hidden="true" className="project-timeline-bar" data-kind={range.kind} data-urgency={urgency}
                     data-start={day.key === range.start || day.key === start} data-end={day.key === range.end || day.key === last} />}
-                  {dayEvents.length > 0 && <span className="project-timeline-milestone" data-check={check} role="img" aria-label={eventLabels} />}
+                  {dayEvents.length > 0 && <span className="project-timeline-milestone" data-check={check} data-deadline={day.key === project.dueDate ? urgency : undefined} role="img" aria-label={eventLabels} />}
                 </td>;
               })}
             </tr>;
@@ -264,6 +277,12 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
       <span data-legend="free"><i aria-hidden="true" />Свободно</span>
       <span data-legend="check"><i aria-hidden="true" />Контроль</span>
     </div>
+    {view === "timeline" && <div className="project-timeline-deadline-key" aria-label="Сколько осталось до срока сдачи">
+      <strong>До сдачи:</strong>
+      <span data-urgency="normal"><i aria-hidden="true" />8+ дней</span>
+      <span data-urgency="near"><i aria-hidden="true" />4–7 дней</span>
+      <span data-urgency="urgent"><i aria-hidden="true" />до 3 дней или просрочено</span>
+    </div>}
     <div className="project-calendar-events">
       <h3>{dayLabel.format(selectedDate)} · {selectedWeekend ? "выходной" : "рабочий день"}</h3>
       {!busy && <div className="project-calendar-capacity-summary" aria-live="polite">
@@ -302,7 +321,7 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
               </span>
               <span>{range.batch ? `План: ${batchPlanLabel(range.batch)} · контроль ${compactDate(range.end)}` : `Прошло ${formatDays(elapsed)} из ${formatDays(spanDays)}`}</span>
             </span>}
-            <span className="project-calendar-remaining" data-warning={!invalidRange && !provisional && calendarDays(today, project.dueDate) < 0}>{invalidRange ? "Проверь даты: сдача раньше старта" : provisional ? (toEnd > 0 ? `До контроля ${formatDays(toEnd)}` : toEnd === 0 ? "Контроль сегодня" : "Дата контроля прошла") : remainingLabel(project, today)}</span>
+            <span className="project-calendar-remaining" data-urgency={invalidRange || provisional ? undefined : deadlineUrgency(project, today)} data-warning={!invalidRange && !provisional && calendarDays(today, project.dueDate) < 0}>{invalidRange ? "Проверь даты: сдача раньше старта" : provisional ? (toEnd > 0 ? `До контроля ${formatDays(toEnd)}` : toEnd === 0 ? "Контроль сегодня" : "Дата контроля прошла") : remainingLabel(project, today)}</span>
           </button>
         </li>;
       })}</ul>
