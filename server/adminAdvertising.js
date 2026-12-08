@@ -191,6 +191,36 @@ export function createAdminAdvertisingRouter(dataDir) {
     next();
   });
 
+  router.get("/project-receipts", async (req, res) => {
+    const { from, to } = req.query;
+    const validDate = (date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+    if (!validDate(from) || !validDate(to) || to < from) {
+      return res.status(400).json({ error: "Выберите период поступлений." });
+    }
+    try {
+      const file = path.join(dataDir, "projects.json");
+      const projects = JSON.parse(await readFile(file, "utf8").catch(error => {
+        if (error.code === "ENOENT") return "[]";
+        throw error;
+      }));
+      if (!Array.isArray(projects)) throw new Error("Invalid projects file");
+      let count = 0, amountKopecks = 0;
+      for (const project of projects) {
+        for (const payment of Array.isArray(project?.payments) ? project.payments : []) {
+          if (!validDate(payment?.date) || payment.date < from || payment.date > to
+            || !Number.isSafeInteger(payment.amount) || payment.amount <= 0) continue;
+          count++;
+          amountKopecks += payment.amount;
+        }
+      }
+      if (!Number.isSafeInteger(amountKopecks)) throw new Error("Invalid receipt total");
+      return res.json({ count, amountKopecks });
+    } catch {
+      return res.status(503).json({ error: "Поступления по проектам временно недоступны." });
+    }
+  });
+
   router.get("/connections", async (_req, res) => {
     try {
       const metrika = await readToken(tokenFile, process.env.YANDEX_METRIKA_REPORT_TOKEN || process.env.YANDEX_METRIKA_TOKEN);
