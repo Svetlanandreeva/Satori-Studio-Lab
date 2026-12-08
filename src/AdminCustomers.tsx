@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./styles/admin-customers.css";
+import { formatCycleDate, formatCycleDays, salesCycleBasis, useSalesCycle } from "./customerSalesCycle";
 
 type ContactPerson = { name: string; role: string; email: string; phone: string };
 type Milestone = { id: string; date: string; subject: string; body: string; link?: string };
@@ -53,6 +54,8 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const customer = customers.find(item => item.id === id);
+  const salesCycle = useSalesCycle(token, customers);
+  const cycle = customer ? salesCycle.data?.byCustomer[customer.id] : undefined;
   const crmContactId = customer?.crmContactId;
   const addressSignature = JSON.stringify([customer?.email, ...(customer?.contacts || []).map(person => person.email)]);
 
@@ -162,6 +165,14 @@ export default function AdminCustomers({ initialId, token, orders, openOrder }: 
       </section>
       {customer && <section ref={details} key={customer.id} className="fa-card fa-detail fa-customer-detail">
         <h2>{customer.name}</h2>
+        <section aria-label="Время до сделки" className="fa-customer-cycle">
+          <h3>Время до сделки</h3>
+          <p><strong>{salesCycle.failed ? "Данные недоступны" : !salesCycle.data ? "Загрузка…" :
+            cycle?.days != null ? formatCycleDays(cycle.days) : "Недостаточно данных"}</strong></p>
+          {cycle?.days != null && cycle.inbound && cycle.paid &&
+            <p>{formatCycleDate(cycle.inbound)} → {formatCycleDate(cycle.paid)}</p>}
+          <small>{salesCycleBasis}</small>
+        </section>
         <h3>Контакты</h3>
         {!visibleContacts.length && <p className="fa-helper">Контакты ещё не указаны.</p>}
         {!!visibleContacts.length && <ul className="customer-people">{visibleContacts.map((person, i) => <li key={i}>
