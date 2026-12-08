@@ -14,3 +14,26 @@
 .admin-figma .payroll-row p{margin:0}
 .admin-figma .payroll-row a{text-decoration:underline}
 @media(max-width:600px){.admin-figma .payroll-form{grid-template-columns:1fr}.admin-figma .payroll-ledger :is(input,select){font-size:16px}}
+.admin-figma .payroll-forecast{display:grid;min-width:0;gap:14px;padding:clamp(12px,3vw,20px)}
+.admin-figma .payroll-forecast :is(h2,p),.admin-figma .payroll-history-heading{margin:0}
+.admin-figma .payroll-forecast h2,.admin-figma .payroll-history-heading{font-size:clamp(18px,3vw,22px)}
+.admin-figma .payroll-forecast p{font-size:14px;line-height:1.45;margin-top:5px}
+.admin-figma .payroll-forecast-totals,.admin-figma .payroll-breakdown{margin:0;display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.admin-figma .payroll-forecast-totals div,.admin-figma .payroll-breakdown div{display:grid;gap:5px;align-content:start;min-width:0;overflow-wrap:anywhere}
+.admin-figma .payroll-forecast-totals div{padding:10px 12px;border:1px solid #e8dce4;border-radius:12px;background:#fbf6f9}
+.admin-figma .payroll-forecast-totals dt,.admin-figma .payroll-forecast-list small,.admin-figma .payroll-breakdown dt,.admin-figma .payroll-forecast-note{color:#5d5159;font-size:13px}
+.admin-figma :is(.payroll-forecast-totals,.payroll-breakdown) dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+.admin-figma .payroll-forecast-totals dd{font-size:clamp(16px,3.8vw,23px)}
+.admin-figma .payroll-forecast-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.admin-figma .payroll-forecast-list details{border:1px solid #e8dce4;border-radius:10px;overflow-wrap:anywhere}
+.admin-figma .payroll-forecast-list summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:9px 10px;cursor:pointer}
+.admin-figma .payroll-forecast-list summary>span{display:grid;gap:4px;min-width:0}
+.admin-figma .payroll-forecast-list summary>b{flex:none;max-width:38%;text-align:right}
+.admin-figma .payroll-breakdown-link{display:inline-flex;align-items:center;min-height:44px;margin-inline:10px;text-decoration:underline;text-underline-offset:2px}
+.admin-figma .payroll-forecast-list summary:after{content:"";flex:none;width:7px;height:7px;border:solid #695269;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 2px 4px 0}
+.admin-figma .payroll-forecast-list details[open] summary:after{transform:rotate(225deg);margin-bottom:0}
+.admin-figma .payroll-breakdown{padding:10px;border-top:1px solid #e8dce4}
+@media(max-width:600px){
+  .admin-figma .payroll-forecast-totals,.admin-figma .payroll-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .admin-figma .payroll-forecast-totals div:last-child{grid-column:1/-1}
+}
