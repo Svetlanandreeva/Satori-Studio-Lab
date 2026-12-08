@@ -1,5 +1,5 @@
 import { adminDateKey } from "./adminDate.mjs";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import type { BatchPlan, Project } from "./AdminProjectsPage";
 
@@ -66,6 +66,16 @@ const dayLabel = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone:
 const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const milestones = [["startDate", "Старт"], ["dueDate", "Сдача"], ["shipmentDate", "Отгрузка"]] as const;
 
+function placeTimelineDate(scroller: HTMLDivElement | null, date: string) {
+  if (!scroller) return;
+  const target = scroller.querySelector<HTMLElement>(`[data-date="${date}"]`);
+  const pinned = scroller.querySelector<HTMLElement>(".project-timeline-corner");
+  if (target && pinned) {
+    scroller.scrollLeft += target.getBoundingClientRect().left - scroller.getBoundingClientRect().left
+      - pinned.offsetWidth - target.offsetWidth;
+  } else scroller.scrollLeft = 0;
+}
+
 export default function ProjectCalendar({ projects, busy, onOpen }: {
   projects: Project[];
   busy: boolean;
@@ -74,6 +84,12 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
   const today = todayKey();
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [selected, setSelected] = useState(today);
+  const [view, setView] = useState<"timeline" | "month">("timeline");
+  const [anchor, setAnchor] = useState(today);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (view === "timeline") placeTimelineDate(timelineRef.current, anchor);
+  }, [anchor, month, view]);
   const first = new Date(`${month}-01T00:00:00Z`);
   const year = first.getUTCFullYear();
   const monthIndex = first.getUTCMonth();
@@ -123,14 +139,32 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
   function goMonth(direction: number) {
     const next = dateKey(new Date(Date.UTC(year, monthIndex + direction, 1)));
     setMonth(next.slice(0, 7));
-    setSelected(next.slice(0, 7) === today.slice(0, 7) ? today : next);
+    const date = next.slice(0, 7) === today.slice(0, 7) ? today : next;
+    setSelected(date);
+    setAnchor(date);
   }
 
+  const days = Array.from({ length: monthLength }, (_, index) => {
+    const date = new Date(Date.UTC(year, monthIndex, index + 1));
+    const key = dateKey(date);
+    const weekday = (index + offset) % 7;
+    const dayEvents = events.get(key) ?? [];
+    const checks = checkCounts.get(key) ?? 0;
+    const capacity = dailyCapacity(ranged.filter(range => coversDay(range, key)));
+    return {
+      date, key, weekday, dayEvents, checks, capacity,
+      label: `${dayLabel.format(date)}, ${weekday >= 5 ? "выходной" : "рабочий день"}, ${capacity.summary}${capacity.excess ? `, сверх лимита: ${capacity.excess}` : ""}, событий: ${dayEvents.length}${checks ? `, проверок готовности: ${checks}` : ""}`,
+    };
+  });
   const weeks = Array.from({ length: Math.ceil((offset + monthLength) / 7) }, (_, week) =>
-    Array.from({ length: 7 }, (_, weekday) => {
-      const day = week * 7 + weekday - offset + 1;
-      return day > 0 && day <= monthLength ? dateKey(new Date(Date.UTC(year, monthIndex, day))) : null;
-    }));
+    Array.from({ length: 7 }, (_, weekday) => days[week * 7 + weekday - offset] ?? null));
+  const timelineProjects = projects.filter(project => openSchedule(project) && (
+    days.some(day => day.dayEvents.some(event => event.project.id === project.id))
+    || ranged.some(range => range.project.id === project.id && range.start <= last && range.end >= start)
+  )).sort((a, b) => (a.startDate || "9999").localeCompare(b.startDate || "9999") || a.name.localeCompare(b.name, "ru"));
+  const projectsWithoutDates = projects.filter(project =>
+    openSchedule(project) && (project.status === "in-progress" || project.status === "planned")
+    && !project.startDate && !project.dueDate && !project.shipmentDate && !project.batchPlans?.length);
   const selectedDate = new Date(`${selected}T00:00:00Z`);
   const selectedWeekend = [0, 6].includes(selectedDate.getUTCDay());
   const selectedEvents = events.get(selected) ?? [];
@@ -149,6 +183,8 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
       <button className="fa-outline-button" type="button" onClick={() => {
         setMonth(today.slice(0, 7));
         setSelected(today);
+        setAnchor(today);
+        if (anchor === today && month === today.slice(0, 7)) placeTimelineDate(timelineRef.current, today);
       }}>Сегодня</button>
     </div>
     <div className="project-calendar-header project-calendar-controls">
@@ -156,32 +192,70 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
       <strong aria-live="polite">{monthLabel.format(first)}</strong>
       <button className="fa-outline-button" type="button" aria-label="Следующий месяц" onClick={() => goMonth(1)}><ChevronRight size={18} /></button>
     </div>
-    <div className="project-calendar-grid">
+    <div className="project-timeline-views" role="group" aria-label="Вид календаря">
+      <button type="button" aria-pressed={view === "timeline"} onClick={() => { setAnchor(selected); setView("timeline"); }}>График</button>
+      <button type="button" aria-pressed={view === "month"} onClick={() => setView("month")}>Месяц</button>
+    </div>
+    {view === "timeline" ? <>
+      <p className="project-timeline-hint">Даты можно листать. Названия проектов остаются слева.</p>
+      <div ref={timelineRef} className="project-timeline-scroll" tabIndex={0} role="region" aria-label="График проектов по дням">
+        <table className="project-timeline-table" aria-label={`График проектов: ${monthLabel.format(first)}`}>
+          <thead><tr>
+            <th scope="col" className="project-timeline-corner"><span>Проекты</span><small>3 места в день</small></th>
+            {days.map(day => <th scope="col" key={day.key} data-date={day.key} data-weekend={day.weekday >= 5}>
+              <button type="button" data-over-capacity={day.capacity.excess > 0}
+                aria-pressed={day.key === selected} aria-current={day.key === today ? "date" : undefined}
+                aria-label={day.label} onClick={() => setSelected(day.key)}>
+                <span>{day.date.getUTCDate()}</span>
+                <small aria-hidden="true">{weekdays[day.weekday]}</small>
+                <span className="project-timeline-day-slots" aria-hidden="true">
+                  {day.capacity.slots.map((state, index) => <i key={index} data-slot={state} />)}
+                </span>
+              </button>
+            </th>)}
+          </tr></thead>
+          <tbody>{timelineProjects.map(project => {
+            const range = rangesByProject.get(project.id);
+            const label = range
+              ? `${range.kind === "plan" ? "План: " : ""}${compactDate(range.start)} – ${compactDate(range.end)}`
+              : "Только отдельные даты";
+            return <tr key={project.id}>
+              <th scope="row" className="project-timeline-project">
+                <button type="button" onClick={() => onOpen(project)}><strong>{project.name}</strong><small>{label}</small></button>
+              </th>
+              {days.map(day => {
+                const active = range && coversDay(range, day.key);
+                const dayEvents = day.dayEvents.filter(event => event.project.id === project.id);
+                const check = dayEvents.some(event => event.key?.startsWith("batch-check-"));
+                const eventLabels = dayEvents.map(event => event.label).join(", ");
+                return <td key={day.key} data-weekend={day.weekday >= 5} data-selected={day.key === selected} title={eventLabels || undefined}>
+                  {active && <span aria-hidden="true" className="project-timeline-bar" data-kind={range.kind}
+                    data-start={day.key === range.start || day.key === start} data-end={day.key === range.end || day.key === last} />}
+                  {dayEvents.length > 0 && <span className="project-timeline-milestone" data-check={check} role="img" aria-label={eventLabels} />}
+                </td>;
+              })}
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+      {!busy && timelineProjects.length === 0 && <p className="project-timeline-empty">Нет проектов с датами в этом месяце.</p>}
+    </> : <div className="project-calendar-grid">
       <div className="project-calendar-weekdays" aria-hidden="true">
         {weekdays.map((label, index) => <span className={index >= 5 ? "weekend" : ""} key={label}>{label}</span>)}
       </div>
-      {weeks.map((days, week) => <div className="project-calendar-week" key={week}>
-          {days.map((key, weekday) => {
-            if (!key) return <span key={weekday} aria-hidden="true" />;
-            const date = new Date(dayMs(key));
-            const weekend = weekday >= 5;
-            const count = events.get(key)?.length ?? 0;
-            const checks = checkCounts.get(key) ?? 0;
-            const timed = ranged.filter(range => coversDay(range, key));
-            const capacity = dailyCapacity(timed);
-            return <button key={key} type="button" className={weekend ? "weekend" : ""} data-over-capacity={capacity.excess > 0}
-              aria-pressed={key === selected} aria-current={key === today ? "date" : undefined}
-              aria-label={`${dayLabel.format(date)}, ${weekend ? "выходной" : "рабочий день"}, ${capacity.summary}${capacity.excess ? `, сверх лимита: ${capacity.excess}` : ""}, событий: ${count}${checks ? `, проверок готовности: ${checks}` : ""}`}
-              onClick={() => setSelected(key)}>
-              <span className="project-calendar-day-slots" aria-hidden="true">{capacity.slots.map((state, index) =>
-                <i key={index} data-slot={state} />
-              )}</span>
-              <span className="project-calendar-day-number">{date.getUTCDate()}</span>
-              {count > 0 && <span aria-hidden="true" className="project-calendar-day-dot" data-check={checks > 0} />}
-            </button>;
-          })}
-        </div>)}
-    </div>
+      {weeks.map((weekDays, week) => <div className="project-calendar-week" key={week}>
+        {weekDays.map((day, weekday) => !day ? <span key={weekday} aria-hidden="true" /> :
+          <button key={day.key} type="button" className={weekday >= 5 ? "weekend" : ""} data-over-capacity={day.capacity.excess > 0}
+            aria-pressed={day.key === selected} aria-current={day.key === today ? "date" : undefined}
+            aria-label={day.label} onClick={() => setSelected(day.key)}>
+            <span className="project-calendar-day-slots" aria-hidden="true">{day.capacity.slots.map((state, index) =>
+              <i key={index} data-slot={state} />
+            )}</span>
+            <span className="project-calendar-day-number">{day.date.getUTCDate()}</span>
+            {day.dayEvents.length > 0 && <span aria-hidden="true" className="project-calendar-day-dot" data-check={day.checks > 0} />}
+          </button>)}
+      </div>)}
+    </div>}
     <div className="project-calendar-legend" aria-label="Обозначения в календаре">
       <span><i aria-hidden="true" />Занято</span>
       <span data-legend="plan"><i aria-hidden="true" />Резерв</span>
@@ -231,6 +305,12 @@ export default function ProjectCalendar({ projects, busy, onOpen }: {
         </li>;
       })}</ul>
 
+    </section>}
+    {!busy && view === "timeline" && projectsWithoutDates.length > 0 && <section className="project-calendar-schedule" aria-label="Проекты без дат">
+      <h3>Без дат</h3>
+      <ul>{projectsWithoutDates.map(project => <li key={project.id}>
+        <button type="button" className="fa-outline-button" onClick={() => onOpen(project)}><strong>{project.name}</strong></button>
+      </li>)}</ul>
     </section>}
     {!busy && monthBatches.length > 0 && <section className="project-calendar-schedule project-calendar-batches" aria-label="Готовность партий в этом месяце">
       <h3>План готовности партий</h3>
