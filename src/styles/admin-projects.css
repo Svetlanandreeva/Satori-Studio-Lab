@@ -485,15 +485,15 @@
 
 .project-calendar-range {
   position: absolute;
-  height: 4px;
-  inset: auto 5px 3px;
-  background: #227846;
+  height: 9px;
+  inset: auto 4px 3px;
+  background: #65cf92;
   border-radius: 999px;
   pointer-events: none;
 }
 .project-calendar-range[data-join-left="true"] { left: -4px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .project-calendar-range[data-join-right="true"] { right: -4px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.project-calendar-grid > button:has(.project-calendar-range) small { bottom: 8px; }
+.project-calendar-grid > button:has(.project-calendar-range) small { bottom: 13px; }
 .project-calendar-legend i { display: inline-block; vertical-align: middle; width: 18px; height: 4px; margin-right: 4px; border-radius: 4px; background: #227846; }
 .project-calendar-schedule { padding: 10px 0 12px; }
 .project-calendar-schedule h3 { margin: 0 0 8px; font-size: 1rem; }
@@ -522,3 +522,16 @@
 .project-calendar-check-marker { position: absolute; top: 4px; left: 4px; width: 7px; height: 7px; border-radius: 50%; border: 2px solid #227846; background: transparent; pointer-events: none; }
 .project-calendar-check-legend { display: block; margin-top: 3px; }
 .project-calendar-check-legend i { width: 7px; height: 7px; border: 2px solid #227846; background: transparent; }
+
+.project-calendar-occupancy-band[data-kind="plan"] {
+  background: repeating-linear-gradient(130deg,#8bd5a4 0 4px,#c3ef99 4px 8px);
+  border: 1px solid #65af7b;
+}
+.project-calendar-grid > button:has(.project-calendar-occupancy-band[data-kind="confirmed"]):has(.project-calendar-occupancy-band[data-kind="plan"]) .project-calendar-occupancy-band[data-kind="plan"] { bottom: 13px; height: 5px; }
+.project-calendar-grid > button:has(.project-calendar-occupancy-band[data-kind="confirmed"]):has(.project-calendar-occupancy-band[data-kind="plan"]) small { bottom: 19px; }
+.project-calendar-plan-legend { display: block; margin-top: 3px; }
+.project-calendar-plan-legend i { background: repeating-linear-gradient(130deg,#8bd5a4 0 4px,#c3ef99 4px 8px); border: 1px solid #65af7b; }
+.project-calendar-project-timeline { display: grid; grid-column: 1 / -1; gap: 5px; margin: 3px 0; font-size: .79rem; }
+.project-calendar-timeline-track { height: 11px; border-radius: 999px; overflow: hidden; background: #e4e9e5; }
+.project-calendar-timeline-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#c1ef57,#70db9d); }
+.project-calendar-project-timeline[data-kind="plan"] .project-calendar-timeline-track { box-shadow: inset 0 0 0 1px #8abc98; }
