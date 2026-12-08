@@ -101,6 +101,22 @@ function workDetails(body, existing) {
   };
 }
 
+function projectBatchPlans(body, existing) {
+  const plans = body.batchPlans === undefined ? existing?.batchPlans ?? [] : body.batchPlans;
+  if (!Array.isArray(plans) || plans.length > 12) {
+    throw new ProjectError(400, "В одном проекте доступно до 12 партий.");
+  }
+  return plans.map((plan) => {
+    if (typeof plan?.month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(plan.month)
+      || Number(plan.month.slice(0, 4)) < 1000
+      || !Number.isSafeInteger(plan.quantity) || plan.quantity < 1 || plan.quantity > 1_000_000
+      || !["within-month", "by-month-end"].includes(plan.timing)) {
+      throw new ProjectError(400, "Проверьте месяц, количество и срок готовности партии.");
+    }
+    return { month: plan.month, quantity: plan.quantity, timing: plan.timing };
+  });
+}
+
 function projectFields(body, existing) {
   const startDate = date(body?.startDate);
   const dueDate = date(body?.dueDate);
@@ -122,6 +138,7 @@ function projectFields(body, existing) {
     leadId: field(body.leadId, 100, "Заявка"),
     startDate,
     dueDate,
+    batchPlans: projectBatchPlans(body, existing),
     shipmentDate: date(body.shipmentDate === undefined ? existing?.shipmentDate ?? "" : body.shipmentDate),
     waybill,
     budget: body.budget === null ? null : amount(body.budget),
